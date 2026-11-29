@@ -54,7 +54,20 @@ export default function Navbar({ initialUser }: NavbarProps) {
       return;
     }
 
-    // SSR did not provide initialUser (e.g. client pages rendering <Navbar />).
+    // SSR did not provide initialUser (e.g. client pages rendering <Navbar /> or cached pages).
+    // Skip Server Action auth call entirely if no Supabase auth cookie is present.
+    if (typeof document !== "undefined") {
+      const hasAuthCookie = document.cookie
+        .split(";")
+        .some((c) => {
+          const name = c.trim().split("=")[0];
+          return name.startsWith("sb-") && name.includes("-auth-token");
+        });
+      if (!hasAuthCookie) {
+        return;
+      }
+    }
+
     // Perform a single async DB verification call. The async callback is safe
     // and does not trigger React's cascading render warning.
     if (asyncFetchDoneRef.current) return;

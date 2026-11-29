@@ -1,6 +1,10 @@
 "use server";
 
-import { createClient, isSupabaseConfigured } from "@/lib/supabase/server";
+import { cache } from "react";
+import { isSupabaseConfigured } from "@/lib/supabase/server";
+import { getVerifiedAuthUser, getVerifiedUserProfile } from "@/lib/supabase/authCache";
+import { getCachedPublishedArtistShowcase } from "@/lib/data/artists";
+import { revalidatePublicArtistCatalog } from "@/lib/revalidate/publicCache";
 import { validateInstagramUrl, validateYouTubeUrl } from "@/lib/utils/socialUrls";
 
 export interface ArtistProfileData {
@@ -55,33 +59,28 @@ export interface ArtistProfileResponse {
 
 /**
  * Shared server-side artist verification helper.
- * Verifies authenticated Supabase user AND confirms role === 'artist' in public.profiles.
+ * Uses per-request React.cache() verification — verifies authenticated Supabase user
+ * AND confirms role === 'artist' in public.profiles.
  */
 async function requireArtistActionSession() {
   if (!isSupabaseConfigured()) {
     return { supabase: null, user: null, message: "Database not configured." };
   }
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
-    return { supabase, user: null, message: "Unauthorized. Please log in." };
+  const verified = await getVerifiedUserProfile();
+  if (!verified) {
+    return { supabase: null, user: null, message: "Unauthorized. Please log in." };
   }
 
-  const { data: profileRow, error: roleErr } = await supabase
-    .from("profiles")
-    .select("role")
-    .eq("id", user.id)
-    .single();
-
-  if (roleErr || !profileRow || profileRow.role !== "artist") {
-    return { supabase, user: null, message: "Artist account required." };
+  if (verified.profile.role !== "artist") {
+    return {
+      supabase: verified.supabase,
+      user: null,
+      message: "Artist account required.",
+    };
   }
 
-  return { supabase, user, message: null };
+  return { supabase: verified.supabase, user: verified.user, message: null };
 }
 
 /**
@@ -93,26 +92,26 @@ export async function getArtistProfile(): Promise<ArtistProfileResponse> {
     return { success: false, message: message || "Authentication required." };
   }
 
-  const { data: profile, error } = await supabase
-    .from("artist_profiles")
-    .select("*")
-    .eq("id", user.id)
-    .maybeSingle();
+  const [{ data: profile, error }, { data: items }] = await Promise.all([
+    supabase
+      .from("artist_profiles")
+      .select("*")
+      .eq("id", user.id)
+      .maybeSingle(),
+    supabase
+      .from("portfolio_items")
+      .select("*")
+      .eq("artist_id", user.id)
+      .order("display_order", { ascending: true }),
+  ]);
 
   if (error) {
     return { success: false, message: error.message };
   }
 
-  let portfolio: PortfolioItemData[] = [];
-  if (profile) {
-    const { data: items } = await supabase
-      .from("portfolio_items")
-      .select("*")
-      .eq("artist_id", user.id)
-      .order("display_order", { ascending: true });
-
-    portfolio = (items as PortfolioItemData[]) || [];
-  }
+  const portfolio: PortfolioItemData[] = profile
+    ? (items as PortfolioItemData[]) || []
+    : [];
 
   return {
     success: true,
@@ -226,10 +225,15 @@ export async function saveArtistProfile(
     return { success: false, message: error.message };
   }
 
+  const savedProfile = updated as ArtistProfileData;
+  if (savedProfile?.profile_status === "published") {
+    revalidatePublicArtistCatalog(savedProfile.slug);
+  }
+
   return {
     success: true,
     message: "Profile draft saved successfully.",
-    profile: updated as ArtistProfileData,
+    profile: savedProfile,
   };
 }
 
@@ -308,6 +312,8 @@ export async function publishProfile(): Promise<{
     return { success: false, message: updateErr.message };
   }
 
+  revalidatePublicArtistCatalog(profile.slug);
+
   return {
     success: true,
     message: "Your profile is now live! It will appear in Discover Artists.",
@@ -330,7 +336,7 @@ export async function unpublishProfile(): Promise<{
   // 1. Fetch current profile
   const { data: profile, error: fetchErr } = await supabase
     .from("artist_profiles")
-    .select("profile_status")
+    .select("profile_status, slug")
     .eq("id", user.id)
     .single();
 
@@ -356,67 +362,83 @@ export async function unpublishProfile(): Promise<{
     return { success: false, message: updateErr.message };
   }
 
+  revalidatePublicArtistCatalog(profile.slug);
+
   return {
     success: true,
     message: "Your profile has been unpublished and is now a private draft.",
   };
 }
 
+const getPublicArtistBySlugCached = cache(
+  async (
+    slug: string
+  ): Promise<{
+    profile: ArtistProfileData | null;
+    portfolio: PortfolioItemData[];
+    isOwnerPreview: boolean;
+  }> => {
+    if (!isSupabaseConfigured() || !slug) {
+      return { profile: null, portfolio: [], isOwnerPreview: false };
+    }
+
+    // 1. Fast path: Serve published profiles from shared cookie-less `"use cache"`
+    const cachedShowcase = await getCachedPublishedArtistShowcase(slug);
+    if (cachedShowcase?.profile) {
+      return {
+        profile: cachedShowcase.profile as unknown as ArtistProfileData,
+        portfolio: cachedShowcase.portfolio as unknown as PortfolioItemData[],
+        isOwnerPreview: false,
+      };
+    }
+
+    // 2. Unpublished/draft preview or missing slug: skip DB query for unauthenticated visitors
+    const authCtx = await getVerifiedAuthUser();
+    if (!authCtx || !authCtx.user) {
+      return { profile: null, portfolio: [], isOwnerPreview: false };
+    }
+
+    const verified = await getVerifiedUserProfile();
+    if (!verified || verified.profile.role !== "artist") {
+      return { profile: null, portfolio: [], isOwnerPreview: false };
+    }
+
+    const { supabase, user } = verified;
+    const { data: profile } = await supabase
+      .from("artist_profiles")
+      .select("*")
+      .eq("slug", slug)
+      .eq("id", user.id)
+      .maybeSingle();
+
+    if (!profile) {
+      return { profile: null, portfolio: [], isOwnerPreview: false };
+    }
+
+    const { data: items } = await supabase
+      .from("portfolio_items")
+      .select("*")
+      .eq("artist_id", profile.id)
+      .order("display_order", { ascending: true });
+
+    return {
+      profile: profile as ArtistProfileData,
+      portfolio: (items as PortfolioItemData[]) || [],
+      isOwnerPreview: profile.profile_status !== "published",
+    };
+  }
+);
+
 /**
- * Fetch a public artist profile by slug with preview support for the owner
+ * Fetch a public artist profile by slug with preview support for the owner.
+ * Deduplicated per-request (`React.cache`) across `generateMetadata` and page render.
  */
 export async function getPublicArtistBySlug(slug: string): Promise<{
   profile: ArtistProfileData | null;
   portfolio: PortfolioItemData[];
   isOwnerPreview: boolean;
 }> {
-  if (!isSupabaseConfigured() || !slug) {
-    return { profile: null, portfolio: [], isOwnerPreview: false };
-  }
-
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  // Try to find the artist profile
-  const { data: profile } = await supabase
-    .from("artist_profiles")
-    .select("*")
-    .eq("slug", slug)
-    .maybeSingle();
-
-  if (!profile) {
-    return { profile: null, portfolio: [], isOwnerPreview: false };
-  }
-
-  let isOwner = false;
-  if (user && user.id === profile.id) {
-    const { data: roleRow } = await supabase
-      .from("profiles")
-      .select("role")
-      .eq("id", user.id)
-      .single();
-    isOwner = roleRow?.role === "artist";
-  }
-
-  // If not published and not the owner, hide it completely (404 / null)
-  if (profile.profile_status !== "published" && !isOwner) {
-    return { profile: null, portfolio: [], isOwnerPreview: false };
-  }
-
-  // Fetch portfolio items
-  const { data: items } = await supabase
-    .from("portfolio_items")
-    .select("*")
-    .eq("artist_id", profile.id)
-    .order("display_order", { ascending: true });
-
-  return {
-    profile: profile as ArtistProfileData,
-    portfolio: (items as PortfolioItemData[]) || [],
-    isOwnerPreview: isOwner && profile.profile_status !== "published",
-  };
+  return getPublicArtistBySlugCached(slug);
 }
 
 /**
@@ -472,6 +494,8 @@ export async function addPortfolioItem(item: {
     return { success: false, message: error.message };
   }
 
+  revalidatePublicArtistCatalog();
+
   return {
     success: true,
     message: "Portfolio item added successfully.",
@@ -510,6 +534,8 @@ export async function deletePortfolioItem(
     return { success: false, message: error.message };
   }
 
+  revalidatePublicArtistCatalog();
+
   return { success: true, message: "Portfolio item removed." };
 }
 
@@ -528,14 +554,18 @@ export async function reorderPortfolioItems(
     return { success: false, message: message || "Unauthorized." };
   }
 
-  // Update display_order for each item
-  for (let index = 0; index < orderedIds.length; index++) {
-    await supabase
-      .from("portfolio_items")
-      .update({ display_order: index + 1 })
-      .eq("id", orderedIds[index])
-      .eq("artist_id", user.id);
-  }
+  // Update display_order for each item in parallel
+  await Promise.all(
+    orderedIds.map((id, index) =>
+      supabase
+        .from("portfolio_items")
+        .update({ display_order: index + 1 })
+        .eq("id", id)
+        .eq("artist_id", user.id)
+    )
+  );
+
+  revalidatePublicArtistCatalog();
 
   return { success: true, message: "Portfolio order updated." };
 }

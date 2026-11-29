@@ -1,14 +1,20 @@
+import { Suspense } from "react";
 import { connection } from "next/server";
 import type { Metadata } from "next";
 import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
+import { AuthNavbar, AuthFooter } from "../components/AuthShellWrappers";
 import OpportunitiesClient from "../components/OpportunitiesClient";
+import { DashboardPanelSkeleton } from "../components/RouteSkeletons";
 import { getCurrentUser } from "@/app/auth/actions";
 import {
   getArtistBusinessGigsAction,
   getArtistEligibilityAction,
 } from "@/app/actions/businessGigs";
-import type { ArtistEligibilityState, ArtistVisibleGig } from "@/lib/gigs/types";
+import type {
+  ArtistEligibilityState,
+  ArtistVisibleGig,
+} from "@/lib/gigs/types";
 
 export const instant = false;
 
@@ -18,7 +24,7 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default async function OpportunitiesPage({
+async function OpportunitiesContent({
   searchParams,
 }: {
   searchParams: Promise<{ tab?: string }>;
@@ -26,7 +32,8 @@ export default async function OpportunitiesPage({
   await connection();
   const [currentUser, sp] = await Promise.all([getCurrentUser(), searchParams]);
 
-  const initialTab = sp?.tab === "business-gigs" ? "business-gigs" : "curated";
+  const initialTab: "curated" | "business-gigs" =
+    sp?.tab === "business-gigs" ? "business-gigs" : "curated";
 
   const viewerState: "unauthenticated" | "non_artist" | "artist" = !currentUser
     ? "unauthenticated"
@@ -55,17 +62,33 @@ export default async function OpportunitiesPage({
   }
 
   return (
+    <OpportunitiesClient
+      initialTab={initialTab}
+      viewerState={viewerState}
+      viewerRoleLabel={currentUser?.role}
+      initialBusinessGigs={initialBusinessGigs}
+      initialEligibility={initialEligibility}
+      initialGigsError={initialGigsError}
+    />
+  );
+}
+
+export default function OpportunitiesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string }>;
+}) {
+  return (
     <>
-      <Navbar initialUser={currentUser} />
-      <OpportunitiesClient
-        initialTab={initialTab}
-        viewerState={viewerState}
-        viewerRoleLabel={currentUser?.role}
-        initialBusinessGigs={initialBusinessGigs}
-        initialEligibility={initialEligibility}
-        initialGigsError={initialGigsError}
-      />
-      <Footer user={currentUser} />
+      <Suspense fallback={<Navbar initialUser={null} />}>
+        <AuthNavbar />
+      </Suspense>
+      <Suspense fallback={<DashboardPanelSkeleton />}>
+        <OpportunitiesContent searchParams={searchParams} />
+      </Suspense>
+      <Suspense fallback={<Footer user={null} />}>
+        <AuthFooter />
+      </Suspense>
     </>
   );
 }

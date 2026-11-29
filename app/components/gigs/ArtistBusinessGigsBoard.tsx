@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import {
   GIG_ARTIST_CATEGORIES,
   type ArtistEligibilityState,
@@ -13,7 +14,10 @@ import {
   formatTime12h,
 } from "@/lib/gigs/types";
 import { getArtistBusinessGigsAction } from "@/app/actions/businessGigs";
-import GigApplicationModal from "./GigApplicationModal";
+
+const GigApplicationModal = dynamic(() => import("./GigApplicationModal"), {
+  ssr: false,
+});
 
 interface ArtistBusinessGigsBoardProps {
   viewerState: "unauthenticated" | "non_artist" | "artist";
@@ -113,8 +117,8 @@ export default function ArtistBusinessGigsBoard({
             {viewerRoleLabel === "business"
               ? "a Business account"
               : viewerRoleLabel === "admin"
-              ? "an Admin account"
-              : "a non-Artist account"}
+                ? "an Admin account"
+                : "a non-Artist account"}
           </strong>
           .
         </p>
@@ -196,10 +200,10 @@ export default function ArtistBusinessGigsBoard({
       prev.map((g) =>
         g.id === gigId
           ? {
-              ...g,
-              my_application_id: applicationId,
-              my_application_status: "submitted",
-            }
+            ...g,
+            my_application_id: applicationId,
+            my_application_status: "submitted",
+          }
           : g
       )
     );
@@ -461,11 +465,10 @@ export default function ArtistBusinessGigsBoard({
                   {hasExistingApplication ? (
                     <Link
                       href={`/opportunities/business-gigs/${gig.id}`}
-                      className={`flex-1 text-center py-2.5 px-4 rounded-xl border font-bold text-xs transition-colors ${
-                        gig.my_application_status === "withdrawn"
+                      className={`flex-1 text-center py-2.5 px-4 rounded-xl border font-bold text-xs transition-colors ${gig.my_application_status === "withdrawn"
                           ? "bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200"
                           : "bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200"
-                      }`}
+                        }`}
                     >
                       {gig.my_application_status === "withdrawn"
                         ? "Application Withdrawn · Details →"

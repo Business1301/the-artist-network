@@ -118,7 +118,9 @@ export default function OpportunitiesClient({
   initialEligibility = null,
   initialGigsError = null,
 }: OpportunitiesClientProps) {
-  const [sectionTab, setSectionTab] = useState<"curated" | "business-gigs">(initialTab);
+  const [sectionTab, setSectionTab] = useState<"curated" | "business-gigs">(
+    initialTab
+  );
   const [selectedType, setSelectedType] = useState("All Opportunities");
 
   const filteredList = sampleOpportunities.filter(

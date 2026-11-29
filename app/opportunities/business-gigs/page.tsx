@@ -1,9 +1,12 @@
+import { Suspense } from "react";
 import { connection } from "next/server";
 import type { Metadata } from "next";
 import Link from "next/link";
 import Navbar from "@/app/components/Navbar";
 import Footer from "@/app/components/Footer";
+import { AuthNavbar, AuthFooter } from "@/app/components/AuthShellWrappers";
 import ArtistBusinessGigsBoard from "@/app/components/gigs/ArtistBusinessGigsBoard";
+import { DirectoryCardsSkeleton } from "@/app/components/RouteSkeletons";
 import { getCurrentUser } from "@/app/auth/actions";
 import {
   getArtistBusinessGigsAction,
@@ -19,15 +22,15 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default async function BusinessGigsPage() {
+async function BusinessGigsBoardLoader() {
   await connection();
   const currentUser = await getCurrentUser();
 
   const viewerState: "unauthenticated" | "non_artist" | "artist" = !currentUser
     ? "unauthenticated"
     : currentUser.role === "artist"
-    ? "artist"
-    : "non_artist";
+      ? "artist"
+      : "non_artist";
 
   let initialGigs: ArtistVisibleGig[] = [];
   let initialEligibility: ArtistEligibilityState | null = null;
@@ -50,8 +53,23 @@ export default async function BusinessGigsPage() {
   }
 
   return (
+    <ArtistBusinessGigsBoard
+      viewerState={viewerState}
+      viewerRoleLabel={currentUser?.role}
+      initialGigs={initialGigs}
+      initialEligibility={initialEligibility}
+      initialLoadError={loadError}
+      loginRedirectPath="/opportunities/business-gigs"
+    />
+  );
+}
+
+export default function BusinessGigsPage() {
+  return (
     <>
-      <Navbar initialUser={currentUser} />
+      <Suspense fallback={<Navbar initialUser={null} />}>
+        <AuthNavbar />
+      </Suspense>
       <main className="min-h-screen bg-gray-50 pt-24 pb-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="mb-8 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -76,17 +94,14 @@ export default async function BusinessGigsPage() {
             </div>
           </div>
 
-          <ArtistBusinessGigsBoard
-            viewerState={viewerState}
-            viewerRoleLabel={currentUser?.role}
-            initialGigs={initialGigs}
-            initialEligibility={initialEligibility}
-            initialLoadError={loadError}
-            loginRedirectPath="/opportunities/business-gigs"
-          />
+          <Suspense fallback={<DirectoryCardsSkeleton />}>
+            <BusinessGigsBoardLoader />
+          </Suspense>
         </div>
       </main>
-      <Footer user={currentUser} />
+      <Suspense fallback={<Footer user={null} />}>
+        <AuthFooter />
+      </Suspense>
     </>
   );
 }

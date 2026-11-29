@@ -5,11 +5,14 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import Navbar from "@/app/components/Navbar";
 import Footer from "@/app/components/Footer";
+import { AuthNavbar, AuthFooter } from "@/app/components/AuthShellWrappers";
 import ShareArtistButton from "@/app/components/ShareArtistButton";
 import ArtistSocialLinks from "@/app/components/ArtistSocialLinks";
 import BookingEnquirySection from "@/app/components/BookingEnquirySection";
+import SafeOptimizedImage from "@/app/components/SafeOptimizedImage";
 import { getPublicArtistBySlug } from "@/app/actions/artist";
-import { getCurrentUser, CurrentUser } from "@/app/auth/actions";
+import { getCachedPublishedArtistShowcase } from "@/lib/data/artists";
+import { getCurrentUser } from "@/app/auth/actions";
 
 export const instant = false;
 
@@ -30,7 +33,15 @@ interface PageProps {
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   await connection();
   const { slug } = await params;
-  const { profile } = await getPublicArtistBySlug(slug);
+  const cached = await getCachedPublishedArtistShowcase(slug);
+  const profile = cached?.profile as
+    | {
+        stage_name?: string;
+        category?: string;
+        bio?: string | null;
+        profile_image_url?: string | null;
+      }
+    | undefined;
 
   if (!profile) {
     return {
@@ -49,12 +60,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   };
 }
 
-async function ArtistProfileContent({
-  params,
-  currentUser,
-}: PageProps & { currentUser: CurrentUser | null }) {
+async function ArtistProfileContent({ params }: PageProps) {
   await connection();
-  const { slug } = await params;
+  const [{ slug }, currentUser] = await Promise.all([params, getCurrentUser()]);
   const { profile, portfolio, isOwnerPreview } = await getPublicArtistBySlug(slug);
 
   if (!profile) {
@@ -110,10 +118,13 @@ async function ArtistProfileContent({
           {/* Main Hero Photo */}
           <div className="relative aspect-[16/10] sm:aspect-[16/9] w-full bg-zinc-950 overflow-hidden">
             {heroImage ? (
-              <img
+              <SafeOptimizedImage
                 src={heroImage}
                 alt={profile.stage_name}
-                className="w-full h-full object-cover"
+                fill
+                priority
+                sizes="(max-width: 768px) 100vw, 768px"
+                className="object-cover"
               />
             ) : (
               <div className="w-full h-full bg-gradient-to-br from-zinc-800 to-zinc-950 flex items-center justify-center text-zinc-500 font-extrabold text-5xl">
@@ -424,9 +435,12 @@ async function ArtistProfileContent({
                         allowFullScreen
                       />
                     ) : item.media_type === "image" ? (
-                      <img
+                      <SafeOptimizedImage
                         src={item.media_url}
                         alt={item.title}
+                        width={640}
+                        height={360}
+                        sizes="(max-width: 640px) 100vw, 33vw"
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                       />
                     ) : (
@@ -490,17 +504,18 @@ function ProfileLoadingSkeleton() {
   );
 }
 
-export default async function PublicArtistProfilePage({ params }: PageProps) {
-  await connection();
-  const currentUser = await getCurrentUser();
-
+export default function PublicArtistProfilePage({ params }: PageProps) {
   return (
     <>
-      <Navbar initialUser={currentUser} />
-      <Suspense fallback={<ProfileLoadingSkeleton />}>
-        <ArtistProfileContent params={params} currentUser={currentUser} />
+      <Suspense fallback={<Navbar initialUser={null} />}>
+        <AuthNavbar />
       </Suspense>
-      <Footer user={currentUser} />
+      <Suspense fallback={<ProfileLoadingSkeleton />}>
+        <ArtistProfileContent params={params} />
+      </Suspense>
+      <Suspense fallback={<Footer user={null} />}>
+        <AuthFooter />
+      </Suspense>
     </>
   );
 }

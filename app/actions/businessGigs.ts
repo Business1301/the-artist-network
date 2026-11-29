@@ -1,8 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { ZodError } from "zod";
-import { createClient, isSupabaseConfigured } from "@/lib/supabase/server";
+import {
+  formatZodErrors,
+  isValidUuid,
+  requireRoleActionSession,
+} from "@/lib/auth/actionSession";
 import type {
   ArtistEligibilityState,
   ArtistGigApplicationItem,
@@ -25,23 +28,6 @@ import {
   type SubmitGigApplicationInput,
   type ReviewGigApplicationInput,
 } from "@/lib/gigs/schemas";
-
-const UUID_REGEX =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
-function isValidUuid(id: unknown): id is string {
-  return typeof id === "string" && UUID_REGEX.test(id.trim());
-}
-
-function formatZodErrors(error: ZodError): Record<string, string[]> {
-  const formatted: Record<string, string[]> = {};
-  for (const issue of error.issues) {
-    const field = issue.path.join(".") || "form";
-    if (!formatted[field]) formatted[field] = [];
-    formatted[field].push(issue.message);
-  }
-  return formatted;
-}
 
 function parseGigRpcError(
   error: { message?: string } | null,
@@ -76,64 +62,6 @@ function parseGigRpcError(
     if (msg.includes(prefix)) return msg;
   }
   return fallbackMsg;
-}
-
-/**
- * Verifies authenticated Supabase session AND exact database role in public.profiles.
- * Never trusts user_metadata or client-side role hints.
- */
-async function requireRoleActionSession(requiredRole: "artist" | "business"): Promise<
-  | {
-      authorized: true;
-      supabase: Awaited<ReturnType<typeof createClient>>;
-      userId: string;
-    }
-  | { authorized: false; error: string }
-> {
-  if (!isSupabaseConfigured()) {
-    return { authorized: false, error: "Database configuration is missing." };
-  }
-
-  const supabase = await createClient();
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-
-  if (authError || !user) {
-    return {
-      authorized: false,
-      error:
-        requiredRole === "artist"
-          ? "Please log in as an Artist to access Business Gigs."
-          : "Authentication required. Please log in with your Business account.",
-    };
-  }
-
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("role")
-    .eq("id", user.id)
-    .single();
-
-  if (profileError || !profile) {
-    return {
-      authorized: false,
-      error: "Account profile could not be verified.",
-    };
-  }
-
-  if (profile.role !== requiredRole) {
-    return {
-      authorized: false,
-      error:
-        requiredRole === "artist"
-          ? "Access Denied: Business Gigs are exclusively visible to registered Artist accounts."
-          : "Access Denied: Only registered Business accounts can manage business gigs.",
-    };
-  }
-
-  return { authorized: true, supabase, userId: user.id };
 }
 
 function revalidateGigPaths(gigId?: string) {

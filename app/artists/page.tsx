@@ -4,16 +4,16 @@ import { connection } from "next/server";
 import type { Metadata } from "next";
 import Navbar from "@/app/components/Navbar";
 import Footer from "@/app/components/Footer";
+import { AuthNavbar, AuthFooter } from "@/app/components/AuthShellWrappers";
 import ArtistCard from "@/app/components/ArtistCard";
 import DirectoryFilters from "@/app/components/DirectoryFilters";
 import ArtistCTA from "@/app/components/ArtistCTA";
-import { getCurrentUser, type CurrentUser } from "@/app/auth/actions";
+import { getCurrentUser } from "@/app/auth/actions";
 import {
   getPublishedArtists,
   getPublishedCategoriesAndCities,
   getCurrentArtistStatus,
   ArtistDiscoveryFilters,
-  type ArtistCTAStatus,
 } from "@/lib/data/artists";
 import { DEMO_SHOWCASE_ARTISTS } from "@/lib/data/demoArtists";
 
@@ -79,18 +79,16 @@ function parsePriceRange(priceSlug?: string): { minPrice?: number; maxPrice?: nu
   }
 }
 
-interface DirectoryContentProps extends PageProps {
-  currentUser: CurrentUser | null;
-  artistStatus: ArtistCTAStatus | null;
-}
-
-async function DirectoryContent({
-  searchParams,
-  currentUser,
-  artistStatus,
-}: DirectoryContentProps) {
+async function DirectoryContent({ searchParams }: PageProps) {
   await connection();
-  const params = await searchParams;
+  const [params, currentUser] = await Promise.all([
+    searchParams,
+    getCurrentUser(),
+  ]);
+  const artistStatus =
+    currentUser?.role === "artist"
+      ? await getCurrentArtistStatus(currentUser.id)
+      : null;
 
   const { minPrice, maxPrice } = parsePriceRange(params.price);
   const currentPage = Math.max(1, Number(params.page) || 1);
@@ -370,25 +368,18 @@ function DirectoryLoadingSkeleton() {
   );
 }
 
-export default async function ArtistsPage(props: PageProps) {
-  await connection();
-  const currentUser = await getCurrentUser();
-  const artistStatus =
-    currentUser?.role === "artist"
-      ? await getCurrentArtistStatus(currentUser.id)
-      : null;
-
+export default function ArtistsPage(props: PageProps) {
   return (
     <>
-      <Navbar initialUser={currentUser} />
-      <Suspense fallback={<DirectoryLoadingSkeleton />}>
-        <DirectoryContent
-          searchParams={props.searchParams}
-          currentUser={currentUser}
-          artistStatus={artistStatus}
-        />
+      <Suspense fallback={<Navbar initialUser={null} />}>
+        <AuthNavbar />
       </Suspense>
-      <Footer user={currentUser} />
+      <Suspense fallback={<DirectoryLoadingSkeleton />}>
+        <DirectoryContent searchParams={props.searchParams} />
+      </Suspense>
+      <Suspense fallback={<Footer user={null} />}>
+        <AuthFooter />
+      </Suspense>
     </>
   );
 }

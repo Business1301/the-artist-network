@@ -61,25 +61,47 @@ export default function ArtistGigApplicationsPanel({
   }, [onCountChange]);
 
   async function handleWithdraw(applicationId: string) {
+    if (withdrawingId) return;
+    const previousApplications = applications;
+    const optimisticApplications = applications.map((app) =>
+      app.application_id === applicationId
+        ? {
+            ...app,
+            application_status: "withdrawn" as const,
+            withdrawn_at: new Date().toISOString(),
+          }
+        : app
+    );
+
+    const rollback = (errorText: string) => {
+      setApplications(previousApplications);
+      onCountChange?.(previousApplications);
+      setBanner({ type: "error", text: errorText });
+    };
+
     setWithdrawingId(applicationId);
-    setBanner(null);
-    const res = await withdrawGigApplicationAction(applicationId);
-    setWithdrawingId(null);
     setConfirmWithdrawId(null);
+    setBanner(null);
+    setApplications(optimisticApplications);
+    onCountChange?.(optimisticApplications);
 
-    if (!res.success) {
+    try {
+      const res = await withdrawGigApplicationAction(applicationId);
+      if (!res.success) {
+        rollback(res.error || "Unable to withdraw application.");
+        return;
+      }
+
       setBanner({
-        type: "error",
-        text: res.error || "Unable to withdraw application.",
+        type: "success",
+        text: res.message || "Application withdrawn.",
       });
-      return;
+      await reloadApplications();
+    } catch {
+      rollback("Network error while withdrawing application. Your changes were reverted.");
+    } finally {
+      setWithdrawingId(null);
     }
-
-    setBanner({
-      type: "success",
-      text: res.message || "Application withdrawn.",
-    });
-    await reloadApplications();
   }
 
   const filtered =

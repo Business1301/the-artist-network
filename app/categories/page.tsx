@@ -1,10 +1,6 @@
 import Link from "next/link";
-import { connection } from "next/server";
 import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
-import { getCurrentUser } from "@/app/auth/actions";
-
-export const instant = false;
 
 // Categories grouped per PROJECT_PLAN.md §2 & §5.4
 // `filter` matches the category value used in artist_profiles and directory filters
@@ -126,13 +122,10 @@ const visualCategories = [
   },
 ];
 
-export default async function CategoriesPage() {
-  await connection();
-  const currentUser = await getCurrentUser();
-
+export default function CategoriesPage() {
   return (
     <>
-      <Navbar initialUser={currentUser} />
+      <Navbar />
 
       <main className="min-h-screen bg-gray-50 pt-24 pb-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -276,7 +269,7 @@ export default async function CategoriesPage() {
         </div>
       </main>
 
-      <Footer user={currentUser} />
+      <Footer user={null} />
     </>
   );
 }

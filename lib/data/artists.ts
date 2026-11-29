@@ -1,4 +1,7 @@
+import { cache } from "react";
+import { cacheLife, cacheTag } from "next/cache";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/server";
+import { createPublicAnonClient } from "@/lib/supabase/public";
 import type { PostgrestError } from "@supabase/supabase-js";
 
 export interface PublicArtistSummary {
@@ -101,19 +104,20 @@ function withQueryTimeout<D>(
   ]);
 }
 
-/**
- * Server-only data access function for discovering published artists.
- * Strictly queries rows with profile_status = 'published'.
- * Handles database-side filtering, case-insensitive keyword search, sorting, and pagination.
- */
-export async function getPublishedArtists(
-  filters: ArtistDiscoveryFilters = {}
+async function fetchCachedPublishedArtists(
+  filtersJson: string
 ): Promise<ArtistDiscoveryResult> {
+  "use cache";
+  cacheLife({ stale: 30, revalidate: 60, expire: 3600 });
+  cacheTag("public-artists");
+
+  const filters: ArtistDiscoveryFilters = JSON.parse(filtersJson);
   const page = Math.max(1, Number(filters.page) || 1);
   const pageSize = Math.min(24, Math.max(1, Number(filters.pageSize) || 9));
   const sortBy = filters.sortBy || "recommended";
 
-  if (!isSupabaseConfigured()) {
+  const supabase = createPublicAnonClient();
+  if (!supabase) {
     return {
       artists: [],
       totalCount: 0,
@@ -124,8 +128,6 @@ export async function getPublishedArtists(
       hasPrevPage: false,
     };
   }
-
-  const supabase = await createClient();
 
   // 1. Base query: Strictly limit to published profiles only
   let query = supabase
@@ -214,21 +216,11 @@ export async function getPublishedArtists(
     "artist discovery"
   );
   const { data, error } = result;
-  // `count` is part of the Postgrest response when { count: "exact" } is used.
-  // We cast only this narrow accessor — the error/data shape is fully typed above.
   const count = (result as { count?: number | null }).count ?? null;
 
   if (error) {
-    console.warn("Notice: Unable to fetch published artists (falling back to empty roster):", error.message);
-    return {
-      artists: [],
-      totalCount: 0,
-      page,
-      pageSize,
-      totalPages: 0,
-      hasNextPage: false,
-      hasPrevPage: false,
-    };
+    // Throw inside `"use cache"` so transient outages do not poison the cache.
+    throw new Error(error.message);
   }
 
   const totalCount = count || 0;
@@ -246,6 +238,99 @@ export async function getPublishedArtists(
 }
 
 /**
+ * Server-only data access function for discovering published artists.
+ * Strictly queries rows with profile_status = 'published' using short-lived Next.js Data Cache.
+ */
+export async function getPublishedArtists(
+  filters: ArtistDiscoveryFilters = {}
+): Promise<ArtistDiscoveryResult> {
+  const page = Math.max(1, Number(filters.page) || 1);
+  const pageSize = Math.min(24, Math.max(1, Number(filters.pageSize) || 9));
+
+  if (!isSupabaseConfigured()) {
+    return {
+      artists: [],
+      totalCount: 0,
+      page,
+      pageSize,
+      totalPages: 0,
+      hasNextPage: false,
+      hasPrevPage: false,
+    };
+  }
+
+  const normalizedFilters: ArtistDiscoveryFilters = {
+    query: filters.query?.trim() || undefined,
+    category: filters.category?.trim() || undefined,
+    city: filters.city?.trim() || undefined,
+    minPrice:
+      typeof filters.minPrice === "number" && filters.minPrice > 0
+        ? filters.minPrice
+        : undefined,
+    maxPrice:
+      typeof filters.maxPrice === "number" && filters.maxPrice > 0
+        ? filters.maxPrice
+        : undefined,
+    sortBy: filters.sortBy || "recommended",
+    verifiedOnly: Boolean(filters.verifiedOnly),
+    page,
+    pageSize,
+  };
+
+  try {
+    return await fetchCachedPublishedArtists(JSON.stringify(normalizedFilters));
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.warn("Notice: Unable to fetch published artists (falling back to empty roster):", message);
+    return {
+      artists: [],
+      totalCount: 0,
+      page,
+      pageSize,
+      totalPages: 0,
+      hasNextPage: false,
+      hasPrevPage: false,
+    };
+  }
+}
+
+async function fetchCachedCategoriesAndCities(): Promise<{
+  categories: string[];
+  cities: string[];
+}> {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 300, expire: 3600 });
+  cacheTag("public-artists");
+
+  const supabase = createPublicAnonClient();
+  if (!supabase) {
+    return { categories: [], cities: [] };
+  }
+
+  const query = supabase
+    .from("artist_profiles")
+    .select("category, city")
+    .eq("profile_status", "published");
+
+  const { data, error } = await withQueryTimeout<
+    { category: string | null; city: string | null }[]
+  >(query, 8000, "category/city lookup");
+
+  if (error || !data) {
+    throw new Error(error?.message || "Failed to load categories and cities");
+  }
+
+  const categories = Array.from(
+    new Set(data.map((d) => d.category).filter((v): v is string => v !== null))
+  ).sort();
+  const cities = Array.from(
+    new Set(data.map((d) => d.city).filter((v): v is string => v !== null))
+  ).sort();
+
+  return { categories, cities };
+}
+
+/**
  * Retrieve unique categories and cities currently available among published artists.
  * Used to dynamically populate filter dropdowns and pills.
  */
@@ -257,26 +342,84 @@ export async function getPublishedCategoriesAndCities(): Promise<{
     return { categories: [], cities: [] };
   }
 
-  const supabase = await createClient();
-  const query = supabase
-    .from("artist_profiles")
-    .select("category, city")
-    .eq("profile_status", "published");
-
-  const { data, error } = await withQueryTimeout<{ category: string | null; city: string | null }[]>(
-    query,
-    8000,
-    "category/city lookup"
-  );
-
-  if (error || !data) {
+  try {
+    return await fetchCachedCategoriesAndCities();
+  } catch {
     return { categories: [], cities: [] };
   }
+}
 
-  const categories = Array.from(new Set(data.map((d) => d.category).filter((v): v is string => v !== null))).sort();
-  const cities = Array.from(new Set(data.map((d) => d.city).filter((v): v is string => v !== null))).sort();
+export interface CachedPublishedArtistShowcase {
+  profile: Record<string, unknown>;
+  portfolio: Record<string, unknown>[];
+}
 
-  return { categories, cities };
+async function fetchCachedPublishedArtistShowcase(
+  slug: string
+): Promise<CachedPublishedArtistShowcase | null> {
+  "use cache";
+  cacheLife({ stale: 30, revalidate: 60, expire: 3600 });
+  cacheTag("public-artists");
+
+  const supabase = createPublicAnonClient();
+  if (!supabase || !slug) {
+    return null;
+  }
+
+  const { data: rawProfile, error: profileError } = await withQueryTimeout<
+    (Record<string, unknown> & { portfolio_items?: Record<string, unknown>[] }) | null
+  >(
+    supabase
+      .from("artist_profiles")
+      .select("*, portfolio_items(*)")
+      .eq("slug", slug)
+      .eq("profile_status", "published")
+      .order("display_order", {
+        referencedTable: "portfolio_items",
+        ascending: true,
+      })
+      .maybeSingle(),
+    8000,
+    "public artist profile"
+  );
+
+  if (profileError) {
+    throw new Error(profileError.message);
+  }
+
+  if (!rawProfile) {
+    return null;
+  }
+
+  const { portfolio_items, ...profile } = rawProfile;
+  const portfolio = Array.isArray(portfolio_items)
+    ? [...portfolio_items].sort(
+      (a, b) =>
+        Number(a.display_order ?? 0) - Number(b.display_order ?? 0)
+    )
+    : [];
+
+  return {
+    profile,
+    portfolio,
+  };
+}
+
+/**
+ * Retrieve a cached public showcase (`profile_status = 'published'`) by slug.
+ */
+export async function getCachedPublishedArtistShowcase(
+  slug: string
+): Promise<CachedPublishedArtistShowcase | null> {
+  if (!isSupabaseConfigured() || !slug) {
+    return null;
+  }
+
+  try {
+    return await fetchCachedPublishedArtistShowcase(slug.trim());
+  } catch {
+    return null;
+  }
 }
 
 export interface ArtistCTAStatus {
@@ -286,36 +429,38 @@ export interface ArtistCTAStatus {
 
 /**
  * Lightweight helper to fetch the authenticated artist's profile status and slug.
- * Scoped strictly to auth.uid() via RLS; avoids pulling heavy portfolio or sensitive data.
+ * Memoized per request via React.cache and scoped strictly to auth.uid() via RLS.
  */
-export async function getCurrentArtistStatus(userId: string): Promise<ArtistCTAStatus | null> {
-  if (!isSupabaseConfigured() || !userId) {
-    return null;
-  }
-
-  try {
-    const supabase = await createClient();
-    const query = supabase
-      .from("artist_profiles")
-      .select("profile_status, slug")
-      .eq("id", userId)
-      .maybeSingle();
-
-    const { data, error } = await withQueryTimeout<{
-      profile_status: ArtistCTAStatus["profile_status"];
-      slug: string | null;
-    } | null>(query, 5000, "artist CTA status lookup");
-
-    if (error || !data) {
+export const getCurrentArtistStatus = cache(
+  async (userId: string): Promise<ArtistCTAStatus | null> => {
+    if (!isSupabaseConfigured() || !userId) {
       return null;
     }
 
-    return {
-      profile_status: data.profile_status,
-      slug: data.slug || null,
-    };
-  } catch {
-    return null;
+    try {
+      const supabase = await createClient();
+      const query = supabase
+        .from("artist_profiles")
+        .select("profile_status, slug")
+        .eq("id", userId)
+        .maybeSingle();
+
+      const { data, error } = await withQueryTimeout<{
+        profile_status: ArtistCTAStatus["profile_status"];
+        slug: string | null;
+      } | null>(query, 5000, "artist CTA status lookup");
+
+      if (error || !data) {
+        return null;
+      }
+
+      return {
+        profile_status: data.profile_status,
+        slug: data.slug || null,
+      };
+    } catch {
+      return null;
+    }
   }
-}
+);
 

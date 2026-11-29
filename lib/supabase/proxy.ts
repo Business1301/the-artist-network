@@ -40,7 +40,50 @@ function getSafeReturnPath(pathname: string, search: string): string {
   return candidate;
 }
 
-function applyPrivateNoStoreHeaders(response: NextResponse): NextResponse {
+function isStaticPublicCdnPathname(pathname: string): boolean {
+  return (
+    pathname === "/categories" ||
+    pathname === "/privacy" ||
+    pathname === "/terms" ||
+    pathname === "/disclaimer" ||
+    pathname === "/community-guidelines" ||
+    pathname === "/contact"
+  );
+}
+
+/**
+ * Builds a consistent Netlify-Vary header per official Netlify docs:
+ * - Directives separated by commas, key assignments with `=`, multiple values with `|`.
+ * - Preserves Netlify OpenNext's Next.js RSC/prefetch variation keys AND adds the exact
+ *   environment Supabase auth cookie names so anonymous CDN hits never leak to or collide
+ *   with authenticated traffic, while keeping identical variation instructions across responses.
+ */
+function getStaticPublicNetlifyVary(): string {
+  const ref = process.env.NEXT_PUBLIC_SUPABASE_URL?.match(
+    /https?:\/\/([^.]+)/i
+  )?.[1];
+  const authCookies = ref
+    ? [
+        `sb-${ref}-auth-token`,
+        `sb-${ref}-auth-token.0`,
+        `sb-${ref}-auth-token.1`,
+        `sb-${ref}-auth-token.2`,
+        `sb-${ref}-auth-token.3`,
+        `sb-${ref}-auth-token-code-verifier`,
+      ].join("|")
+    : "sb-auth-token";
+
+  return [
+    "query=__nextDataReq|_rsc",
+    "header=x-nextjs-data|x-next-debug-logging|next-router-prefetch|next-router-segment-prefetch|next-router-state-tree|next-url|rsc|accept-encoding",
+    `cookie=__prerender_bypass|__next_preview_data|${authCookies}`,
+  ].join(", ");
+}
+
+function applyPrivateNoStoreHeaders(
+  response: NextResponse,
+  staticPublicVary?: string
+): NextResponse {
   response.headers.set(
     "Cache-Control",
     "private, no-cache, no-store, max-age=0, must-revalidate"
@@ -49,6 +92,9 @@ function applyPrivateNoStoreHeaders(response: NextResponse): NextResponse {
   response.headers.set("Netlify-CDN-Cache-Control", "no-store");
   response.headers.set("Pragma", "no-cache");
   response.headers.set("Expires", "0");
+  if (staticPublicVary) {
+    response.headers.set("Netlify-Vary", staticPublicVary);
+  }
 
   const existingVary = response.headers.get("Vary") || "";
   const varyParts = existingVary
@@ -118,17 +164,61 @@ export async function updateSession(request: NextRequest) {
     request.method === "POST" && request.headers.has("next-action");
   const isNavigationMethod =
     request.method === "GET" || request.method === "HEAD";
+  const isRouterPrefetch =
+    request.headers.get("next-router-prefetch") === "1" ||
+    request.headers.get("purpose") === "prefetch" ||
+    (request.headers.get("sec-purpose") || "")
+      .toLowerCase()
+      .includes("prefetch");
+  const isStaticPublicCdnPath = isStaticPublicCdnPathname(pathname);
+  const staticPublicVary = isStaticPublicCdnPath
+    ? getStaticPublicNetlifyVary()
+    : undefined;
 
   // 3. Fast fail-closed edge redirect for unauthenticated protected navigation
   if (protectedRoute && isNavigationMethod && !isServerActionPost && !hasAuthToken) {
     const loginUrl = new URL("/login", canonicalOrigin);
     loginUrl.searchParams.set("redirectTo", getSafeReturnPath(pathname, search));
-    return applyPrivateNoStoreHeaders(NextResponse.redirect(loginUrl));
+    return applyPrivateNoStoreHeaders(NextResponse.redirect(loginUrl), staticPublicVary);
   }
 
   // Fast check: If no Supabase auth cookies are present on public routes, skip remote auth API call
   if (!hasAuthToken) {
-    return applyPrivateNoStoreHeaders(supabaseResponse);
+    // Allow Netlify CDN caching strictly on 100% static anonymous informational pages.
+    if (isStaticPublicCdnPath && isNavigationMethod && !isServerActionPost) {
+      supabaseResponse.headers.set(
+        "Cache-Control",
+        "public, max-age=0, s-maxage=300, stale-while-revalidate=3600"
+      );
+      supabaseResponse.headers.set(
+        "CDN-Cache-Control",
+        "public, max-age=300, stale-while-revalidate=3600"
+      );
+      supabaseResponse.headers.set(
+        "Netlify-CDN-Cache-Control",
+        "public, durable, max-age=3600, stale-while-revalidate=86400"
+      );
+      if (staticPublicVary) {
+        supabaseResponse.headers.set("Netlify-Vary", staticPublicVary);
+      }
+      supabaseResponse.headers.set(
+        "Vary",
+        "Accept-Encoding, Cookie, RSC, Next-Router-Prefetch, Next-Router-State-Tree, Next-Router-Segment-Prefetch"
+      );
+      return supabaseResponse;
+    }
+    return applyPrivateNoStoreHeaders(supabaseResponse, staticPublicVary);
+  }
+
+  // Avoid triggering remote auth API storms during idle background <Link> prefetches
+  // to non-protected public routes. Actual navigations and protected routes always verify via getUser().
+  if (
+    isRouterPrefetch &&
+    isNavigationMethod &&
+    !isServerActionPost &&
+    !protectedRoute
+  ) {
+    return applyPrivateNoStoreHeaders(supabaseResponse, staticPublicVary);
   }
 
   const key =
@@ -207,9 +297,9 @@ export async function updateSession(request: NextRequest) {
     loginUrl.searchParams.set("redirectTo", getSafeReturnPath(pathname, search));
     const redirectRes = NextResponse.redirect(loginUrl);
     clearSupabaseAuthCookies(redirectRes, request);
-    return applyPrivateNoStoreHeaders(redirectRes);
+    return applyPrivateNoStoreHeaders(redirectRes, staticPublicVary);
   }
 
-  return applyPrivateNoStoreHeaders(supabaseResponse);
+  return applyPrivateNoStoreHeaders(supabaseResponse, staticPublicVary);
 }
 

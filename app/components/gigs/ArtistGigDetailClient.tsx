@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import {
   type ArtistEligibilityState,
   type ArtistGigDetail,
@@ -16,7 +17,10 @@ import {
   getArtistBusinessGigDetailAction,
   withdrawGigApplicationAction,
 } from "@/app/actions/businessGigs";
-import GigApplicationModal from "./GigApplicationModal";
+
+const GigApplicationModal = dynamic(() => import("./GigApplicationModal"), {
+  ssr: false,
+});
 
 interface ArtistGigDetailClientProps {
   initialGig: ArtistGigDetail;

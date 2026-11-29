@@ -8,9 +8,11 @@ import {
 export const instant = false;
 
 export default async function AdminOverviewPage() {
-  const metrics = await getAdminMetrics();
-  const suspendedProfiles = await getArtistApplications("suspended");
-  const recentAudit = await getAdminAuditLogs(1, 6);
+  const [metrics, suspendedProfiles, recentAudit] = await Promise.all([
+    getAdminMetrics(),
+    getArtistApplications("suspended"),
+    getAdminAuditLogs(1, 6),
+  ]);
 
   return (
     <div className="space-y-8">

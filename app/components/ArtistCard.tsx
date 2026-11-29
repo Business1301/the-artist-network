@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { PublicArtistSummary } from "@/lib/data/artists";
 import ArtistSocialLinks from "@/app/components/ArtistSocialLinks";
+import SafeOptimizedImage from "@/app/components/SafeOptimizedImage";
 
 interface ArtistCardProps {
   artist: PublicArtistSummary;
@@ -25,10 +26,12 @@ export default function ArtistCard({ artist, isDemo = false }: ArtistCardProps) 
       {/* Featured Portrait Media */}
       <div className="relative aspect-[4/5] w-full bg-zinc-900 overflow-hidden pointer-events-none">
         {displayImage ? (
-          <img
+          <SafeOptimizedImage
             src={displayImage}
             alt={artist.stage_name}
-            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+            fill
+            sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
+            className="object-cover group-hover:scale-105 transition-transform duration-500"
           />
         ) : (
           <div className="w-full h-full bg-gradient-to-br from-zinc-800 to-zinc-950 flex items-center justify-center text-zinc-400 font-extrabold text-4xl">

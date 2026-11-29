@@ -52,37 +52,67 @@ export default function BusinessGigsManager({
   const [expandedGigId, setExpandedGigId] = useState<string | null>(null);
   const [confirmWithdrawId, setConfirmWithdrawId] = useState<string | null>(null);
   const [statusLoadingId, setStatusLoadingId] = useState<string | null>(null);
+  const [optimisticStatuses, setOptimisticStatuses] = useState<
+    Record<string, GigStatus>
+  >({});
   const [actionError, setActionError] = useState<string | null>(null);
   const nowMs = useNowMs();
 
-  const isSuspended = gigs.some((g) => g.business_suspended);
+  const resolvedGigs = gigs.map((gig) =>
+    optimisticStatuses[gig.id]
+      ? { ...gig, status: optimisticStatuses[gig.id] }
+      : gig
+  );
+  const isSuspended = resolvedGigs.some((g) => g.business_suspended);
 
   async function handleStatusChange(gigId: string, nextStatus: GigStatus) {
+    if (statusLoadingId) return;
+
+    const clearOptimistic = () => {
+      setOptimisticStatuses((prev) => {
+        const next = { ...prev };
+        delete next[gigId];
+        return next;
+      });
+    };
+
     setStatusLoadingId(gigId);
-    setActionError(null);
-    const res = await setBusinessGigStatusAction(gigId, nextStatus);
-    setStatusLoadingId(null);
     setConfirmWithdrawId(null);
+    setActionError(null);
+    setOptimisticStatuses((prev) => ({ ...prev, [gigId]: nextStatus }));
 
-    if (!res.success) {
-      setActionError(res.error || "Could not update gig status.");
-      return;
-    }
+    try {
+      const res = await setBusinessGigStatusAction(gigId, nextStatus);
 
-    if (onStatusChanged) {
-      onStatusChanged(res.message || "Gig status updated.");
+      if (!res.success) {
+        clearOptimistic();
+        setActionError(res.error || "Could not update gig status.");
+        return;
+      }
+
+      if (onStatusChanged) {
+        onStatusChanged(res.message || "Gig status updated.");
+      }
+      await onRefresh();
+      clearOptimistic();
+    } catch {
+      clearOptimistic();
+      setActionError("Network error while updating gig status. Changes were reverted.");
+    } finally {
+      setStatusLoadingId(null);
     }
-    await onRefresh();
   }
 
   const filteredGigs =
-    filter === "all" ? gigs : gigs.filter((gig) => gig.status === filter);
+    filter === "all"
+      ? resolvedGigs
+      : resolvedGigs.filter((gig) => gig.status === filter);
 
   const counts = {
-    all: gigs.length,
-    open: gigs.filter((g) => g.status === "open").length,
-    closed: gigs.filter((g) => g.status === "closed").length,
-    withdrawn: gigs.filter((g) => g.status === "withdrawn").length,
+    all: resolvedGigs.length,
+    open: resolvedGigs.filter((g) => g.status === "open").length,
+    closed: resolvedGigs.filter((g) => g.status === "closed").length,
+    withdrawn: resolvedGigs.filter((g) => g.status === "withdrawn").length,
   };
 
   return (
@@ -122,11 +152,10 @@ export default function BusinessGigsManager({
               key={tab.id}
               type="button"
               onClick={() => setFilter(tab.id)}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
-                filter === tab.id
-                  ? "bg-purple-600 text-white border-purple-600 shadow-xs"
-                  : "bg-white text-gray-600 border-gray-200 hover:border-purple-300"
-              }`}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${filter === tab.id
+                ? "bg-purple-600 text-white border-purple-600 shadow-xs"
+                : "bg-white text-gray-600 border-gray-200 hover:border-purple-300"
+                }`}
             >
               {tab.label}
             </button>

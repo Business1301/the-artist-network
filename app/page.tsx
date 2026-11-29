@@ -1,4 +1,4 @@
-import { connection } from "next/server";
+import { Suspense } from "react";
 import Navbar from "./components/Navbar";
 import Hero from "./components/Hero";
 import ArtistCategories from "./components/ArtistCategories";
@@ -9,52 +9,80 @@ import OpportunitiesTeaser from "./components/OpportunitiesTeaser";
 import ForBusinesses from "./components/ForBusinesses";
 import ArtistCTA from "./components/ArtistCTA";
 import Footer from "./components/Footer";
+import { AuthNavbar, AuthFooter } from "./components/AuthShellWrappers";
 import { getCurrentUser } from "./auth/actions";
 import { getCurrentArtistStatus } from "@/lib/data/artists";
 
-export const instant = false;
+async function HomeAuthHero() {
+  const currentUser = await getCurrentUser();
+  return <Hero user={currentUser} />;
+}
 
-export default async function HomePage() {
-  await connection();
+async function HomeAuthShowcase() {
+  const currentUser = await getCurrentUser();
+  return <DashboardShowcase initialUser={currentUser} />;
+}
+
+async function HomeAuthForBusinesses() {
+  const currentUser = await getCurrentUser();
+  return <ForBusinesses user={currentUser} />;
+}
+
+async function HomeAuthCTA() {
   const currentUser = await getCurrentUser();
   const artistStatus =
     currentUser?.role === "artist"
       ? await getCurrentArtistStatus(currentUser.id)
       : null;
+  return <ArtistCTA user={currentUser} artistStatus={artistStatus} />;
+}
 
+export default function HomePage() {
   return (
     <>
       {/* 1. Navigation */}
-      <Navbar initialUser={currentUser} />
+      <Suspense fallback={<Navbar initialUser={null} />}>
+        <AuthNavbar />
+      </Suspense>
 
       <main className="flex-1">
         {/* 2 & 3. Hero and Search */}
-        <Hero user={currentUser} />
+        <Suspense fallback={<Hero user={null} />}>
+          <HomeAuthHero />
+        </Suspense>
 
         {/* 4. Browse Categories */}
         <ArtistCategories />
 
-        {/* 5. Featured Artists (Sample Demonstration Data) */}
+        {/* 5. Featured Artists (cached public catalog) */}
         <FeaturedArtists />
 
         {/* 6. How It Works (For Clients & For Artists) */}
         <HowItWorks />
 
         {/* Interactive Dashboard Showcase for Artists & Restaurants */}
-        <DashboardShowcase initialUser={currentUser} />
+        <Suspense fallback={<DashboardShowcase initialUser={null} />}>
+          <HomeAuthShowcase />
+        </Suspense>
 
         {/* 7. Opportunities Teaser */}
         <OpportunitiesTeaser />
 
         {/* 8. For Businesses & Event Organizers */}
-        <ForBusinesses user={currentUser} />
+        <Suspense fallback={<ForBusinesses user={null} />}>
+          <HomeAuthForBusinesses />
+        </Suspense>
 
         {/* 9. Artist Call to Action */}
-        <ArtistCTA user={currentUser} artistStatus={artistStatus} />
+        <Suspense fallback={<ArtistCTA user={null} artistStatus={null} />}>
+          <HomeAuthCTA />
+        </Suspense>
       </main>
 
       {/* 10. Footer */}
-      <Footer user={currentUser} />
+      <Suspense fallback={<Footer user={null} />}>
+        <AuthFooter />
+      </Suspense>
     </>
   );
 }

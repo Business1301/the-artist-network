@@ -3,6 +3,14 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { requireAdmin } from "@/lib/auth/admin";
+import { revalidatePublicArtistCatalog } from "@/lib/revalidate/publicCache";
+
+function revalidateAdminAndCatalog() {
+  revalidatePath("/admin");
+  revalidatePath("/admin/applications");
+  revalidatePath("/admin/audit-logs");
+  revalidatePublicArtistCatalog();
+}
 
 export interface AdminActionResult {
   success: boolean;
@@ -115,12 +123,7 @@ export async function approveArtistApplication(
   }
 
   // 3. Cache revalidation
-  revalidatePath("/admin");
-  revalidatePath("/admin/applications");
-  revalidatePath("/admin/audit-logs");
-  revalidatePath("/artists");
-  revalidatePath("/artists/[slug]", "page");
-  revalidatePath("/");
+  revalidateAdminAndCatalog();
 
   return {
     success: true,
@@ -172,12 +175,7 @@ export async function rejectArtistApplication(
   }
 
   // 3. Cache revalidation
-  revalidatePath("/admin");
-  revalidatePath("/admin/applications");
-  revalidatePath("/admin/audit-logs");
-  revalidatePath("/artists");
-  revalidatePath("/artists/[slug]", "page");
-  revalidatePath("/");
+  revalidateAdminAndCatalog();
 
   return {
     success: true,
@@ -220,12 +218,7 @@ export async function verifyArtistApplication(
   }
 
   // 3. Cache revalidation
-  revalidatePath("/admin");
-  revalidatePath("/admin/applications");
-  revalidatePath("/admin/audit-logs");
-  revalidatePath("/artists");
-  revalidatePath("/artists/[slug]", "page");
-  revalidatePath("/");
+  revalidateAdminAndCatalog();
 
   return {
     success: true,
@@ -267,12 +260,7 @@ export async function unverifyArtistApplication(
   }
 
   // 3. Cache revalidation
-  revalidatePath("/admin");
-  revalidatePath("/admin/applications");
-  revalidatePath("/admin/audit-logs");
-  revalidatePath("/artists");
-  revalidatePath("/artists/[slug]", "page");
-  revalidatePath("/");
+  revalidateAdminAndCatalog();
 
   return {
     success: true,
@@ -319,12 +307,7 @@ export async function suspendArtistProfile(
     };
   }
 
-  revalidatePath("/admin");
-  revalidatePath("/admin/applications");
-  revalidatePath("/admin/audit-logs");
-  revalidatePath("/artists");
-  revalidatePath("/artists/[slug]", "page");
-  revalidatePath("/");
+  revalidateAdminAndCatalog();
 
   return {
     success: true,
@@ -361,12 +344,7 @@ export async function reinstateArtistProfile(
     };
   }
 
-  revalidatePath("/admin");
-  revalidatePath("/admin/applications");
-  revalidatePath("/admin/audit-logs");
-  revalidatePath("/artists");
-  revalidatePath("/artists/[slug]", "page");
-  revalidatePath("/");
+  revalidateAdminAndCatalog();
 
   return {
     success: true,
@@ -383,42 +361,39 @@ export async function getAdminMetrics(): Promise<AdminMetrics> {
   await requireAdmin();
   const supabase = await createClient();
 
-  // 1. Suspended profiles count
-  const { count: suspendedCount, error: suspendedErr } = await supabase
-    .from("artist_profiles")
-    .select("*", { count: "exact", head: true })
-    .eq("profile_status", "suspended");
+  const [
+    { count: suspendedCount, error: suspendedErr },
+    { count: publishedCount, error: publishedErr },
+    { count: verifiedCount, error: verifiedErr },
+    { count: businessCount, error: businessErr },
+  ] = await Promise.all([
+    supabase
+      .from("artist_profiles")
+      .select("*", { count: "exact", head: true })
+      .eq("profile_status", "suspended"),
+    supabase
+      .from("artist_profiles")
+      .select("*", { count: "exact", head: true })
+      .eq("profile_status", "published"),
+    supabase
+      .from("artist_profiles")
+      .select("*", { count: "exact", head: true })
+      .eq("is_verified", true),
+    supabase
+      .from("profiles")
+      .select("*", { count: "exact", head: true })
+      .eq("role", "business"),
+  ]);
 
   if (suspendedErr) {
     throw new Error(`Database error querying suspended profiles: ${suspendedErr.message}`);
   }
-
-  // 2. Published artists count
-  const { count: publishedCount, error: publishedErr } = await supabase
-    .from("artist_profiles")
-    .select("*", { count: "exact", head: true })
-    .eq("profile_status", "published");
-
   if (publishedErr) {
     throw new Error(`Database error querying published artists: ${publishedErr.message}`);
   }
-
-  // 3. Verified artists count
-  const { count: verifiedCount, error: verifiedErr } = await supabase
-    .from("artist_profiles")
-    .select("*", { count: "exact", head: true })
-    .eq("is_verified", true);
-
   if (verifiedErr) {
     throw new Error(`Database error querying verified artists: ${verifiedErr.message}`);
   }
-
-  // 4. Total registered businesses (least-privilege query on public.profiles)
-  const { count: businessCount, error: businessErr } = await supabase
-    .from("profiles")
-    .select("*", { count: "exact", head: true })
-    .eq("role", "business");
-
   if (businessErr) {
     throw new Error(`Database error querying registered businesses: ${businessErr.message}`);
   }

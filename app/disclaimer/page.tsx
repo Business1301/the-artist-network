@@ -1,9 +1,5 @@
-import { connection } from "next/server";
 import Navbar from "@/app/components/Navbar";
 import Footer from "@/app/components/Footer";
-import { getCurrentUser } from "@/app/auth/actions";
-
-export const instant = false;
 
 export const metadata = {
   title: "Disclaimer | The Artist Network",
@@ -11,13 +7,10 @@ export const metadata = {
     "Official disclaimers regarding platform scope, artist verification, indicative pricing, external links, and pre-launch testing status on The Artist Network.",
 };
 
-export default async function DisclaimerPage() {
-  await connection();
-  const currentUser = await getCurrentUser();
-
+export default function DisclaimerPage() {
   return (
     <>
-      <Navbar initialUser={currentUser} />
+      <Navbar />
 
       <main className="min-h-screen bg-white text-gray-900 pt-24 pb-20">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -135,7 +128,7 @@ export default async function DisclaimerPage() {
         </div>
       </main>
 
-      <Footer user={currentUser} />
+      <Footer user={null} />
     </>
   );
 }

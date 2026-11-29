@@ -1,7 +1,9 @@
 "use server";
 
+import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/server";
+import { getVerifiedUserProfile } from "@/lib/supabase/authCache";
 import { getServerActionSiteOrigin } from "@/lib/auth/origin";
 import { getSafeRedirectPath } from "@/lib/auth/redirect";
 
@@ -286,71 +288,24 @@ export async function signOutAction(): Promise<AuthResponse> {
   };
 }
 
+const getCurrentUserCached = cache(async (): Promise<CurrentUser | null> => {
+  const verified = await getVerifiedUserProfile();
+  if (!verified) {
+    return null;
+  }
+
+  return {
+    id: verified.user.id,
+    email: verified.user.email || "",
+    role: verified.profile.role,
+    fullName: verified.profile.full_name || "",
+  };
+});
+
 /**
- * Server helper to get current session and user profile
+ * Server helper to get current session and user profile (memoized per-request via React.cache)
  */
 export async function getCurrentUser(): Promise<CurrentUser | null> {
-  if (!isSupabaseConfigured()) {
-    return null;
-  }
-
-  try {
-    const cookieStore = await cookies();
-    const hasAuthCookie = cookieStore
-      .getAll()
-      .some(
-        (c) =>
-          c.name.startsWith("sb-") ||
-          c.name.includes("-auth-token")
-      );
-
-    if (!hasAuthCookie) {
-      return null;
-    }
-
-    const supabase = await createClient();
-
-    let timeoutTimer: NodeJS.Timeout;
-    const timeoutPromise = new Promise<{ data: { user: null }; error: Error }>((resolve) => {
-      timeoutTimer = setTimeout(() => resolve({ data: { user: null }, error: new Error("Auth timeout") }), 3500);
-    });
-
-    const {
-      data: { user },
-    } = await Promise.race([supabase.auth.getUser(), timeoutPromise]).finally(() => {
-      clearTimeout(timeoutTimer!);
-    });
-
-    if (!user) return null;
-
-    let profileTimer: NodeJS.Timeout;
-    const profileTimeoutPromise = new Promise<{ data: null; error: Error }>((resolve) => {
-      profileTimer = setTimeout(() => resolve({ data: null, error: new Error("Profile timeout") }), 3500);
-    });
-
-    const { data: profile, error: profileError } = await Promise.race([
-      supabase
-        .from("profiles")
-        .select("id, role, full_name")
-        .eq("id", user.id)
-        .single(),
-      profileTimeoutPromise,
-    ]).finally(() => {
-      clearTimeout(profileTimer!);
-    });
-
-    if (profileError || !profile || !profile.role) {
-      return null;
-    }
-
-    return {
-      id: user.id,
-      email: user.email || "",
-      role: profile.role,
-      fullName: profile.full_name || "",
-    };
-  } catch {
-    return null;
-  }
+  return getCurrentUserCached();
 }
 

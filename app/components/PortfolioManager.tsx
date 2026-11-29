@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { createClient } from "@/lib/supabase/client";
+import SafeOptimizedImage from "@/app/components/SafeOptimizedImage";
 import {
   PortfolioItemData,
   addPortfolioItem,
@@ -382,10 +383,12 @@ export default function PortfolioManager({
               {/* Media Preview */}
               <div className="aspect-video bg-gray-100 relative overflow-hidden">
                 {item.media_type === "image" ? (
-                  <img
+                  <SafeOptimizedImage
                     src={item.media_url}
                     alt={item.title}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    fill
+                    sizes="(max-width: 640px) 100vw, 33vw"
+                    className="object-cover group-hover:scale-105 transition-transform duration-300"
                   />
                 ) : item.media_type === "youtube" ? (
                   <iframe

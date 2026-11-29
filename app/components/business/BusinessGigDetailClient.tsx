@@ -2,6 +2,7 @@
 
 import { useState, useCallback } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import type {
   BusinessGigApplicantItem,
   BusinessPostedGig,
@@ -18,8 +19,9 @@ import {
   getBusinessPostedGigsAction,
   setBusinessGigStatusAction,
 } from "@/app/actions/businessGigs";
-import GigFormModal from "./GigFormModal";
 import GigApplicantsPanel from "./GigApplicantsPanel";
+
+const GigFormModal = dynamic(() => import("./GigFormModal"), { ssr: false });
 
 interface BusinessGigDetailClientProps {
   initialGig: BusinessPostedGig;

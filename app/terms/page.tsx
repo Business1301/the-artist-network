@@ -1,10 +1,6 @@
-import { connection } from "next/server";
 import Link from "next/link";
 import Navbar from "@/app/components/Navbar";
 import Footer from "@/app/components/Footer";
-import { getCurrentUser } from "@/app/auth/actions";
-
-export const instant = false;
 
 export const metadata = {
   title: "Terms & Conditions | The Artist Network",
@@ -12,13 +8,10 @@ export const metadata = {
     "Terms & Conditions governing the use of The Artist Network, an India-focused artist discovery and creative showcase platform.",
 };
 
-export default async function TermsPage() {
-  await connection();
-  const currentUser = await getCurrentUser();
-
+export default function TermsPage() {
   return (
     <>
-      <Navbar initialUser={currentUser} />
+      <Navbar />
 
       <main className="min-h-screen bg-white text-gray-900 pt-24 pb-20">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -276,7 +269,7 @@ export default async function TermsPage() {
         </div>
       </main>
 
-      <Footer user={currentUser} />
+      <Footer user={null} />
     </>
   );
 }

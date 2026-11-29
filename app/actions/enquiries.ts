@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { ZodError } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import { getVerifiedUserProfile } from "@/lib/supabase/authCache";
 import {
   BookingEnquiryStatus,
   BookingEventType,
@@ -113,256 +114,209 @@ function parseRpcError(
   return defaultMsg;
 }
 
+type EnquiryRole = "business" | "individual" | "artist" | "admin";
+
+async function verifySessionRoles<R extends EnquiryRole>(
+  allowedRoles: readonly R[],
+  messages: {
+    unauth: string;
+    wrongRole: string;
+    missingProfile?: string;
+  }
+): Promise<
+  | {
+      authorized: true;
+      supabase: Awaited<ReturnType<typeof createClient>>;
+      userId: string;
+      fullName: string;
+      role: R;
+    }
+  | { authorized: false; error: string }
+> {
+  const session = await getVerifiedUserProfile();
+  if (!session) {
+    return { authorized: false, error: messages.unauth };
+  }
+
+  const role = session.profile.role as EnquiryRole;
+  if (!allowedRoles.includes(role as R)) {
+    return { authorized: false, error: messages.wrongRole };
+  }
+
+  const defaultName =
+    role === "business"
+      ? "Business Client"
+      : role === "individual"
+      ? "Individual Client"
+      : role === "artist"
+      ? "Artist"
+      : "Admin";
+
+  return {
+    authorized: true,
+    supabase: session.supabase,
+    userId: session.user.id,
+    fullName: session.profile.full_name || defaultName,
+    role: role as R,
+  };
+}
+
+function mapDbEnquiryRow(
+  row: DbEnquiryRow,
+  mode: "sender" | "artist" | "detail",
+  fallbackUserId?: string
+): BookingEnquiryWithDetails {
+  const reqType =
+    row.requester_type ||
+    (row.profiles?.role === "individual" ? "individual" : "business");
+
+  const mapped: BookingEnquiryWithDetails = {
+    id: row.id,
+    business_id: row.business_id,
+    requester_id: row.requester_id || fallbackUserId || row.business_id,
+    requester_type:
+      mode === "sender"
+        ? row.requester_type || "business"
+        : reqType,
+    guest_count: row.guest_count ?? null,
+    artist_id: row.artist_id,
+    status: row.status,
+    event_date: row.event_date,
+    event_type: row.event_type,
+    event_location: row.event_location,
+    requirements: row.requirements,
+    indicative_budget:
+      row.indicative_budget !== null
+        ? typeof row.indicative_budget === "number"
+          ? row.indicative_budget
+          : parseFloat(row.indicative_budget)
+        : null,
+    business_message: row.business_message,
+    artist_response: row.artist_response,
+    business_clarification: row.business_clarification,
+    seen_at: row.seen_at,
+    responded_at: row.responded_at,
+    clarified_at: row.clarified_at,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+    events: (row.booking_enquiry_events || []).sort(
+      (a: BookingEnquiryEvent, b: BookingEnquiryEvent) =>
+        new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+    ),
+  };
+
+  if (mode === "sender" || mode === "detail") {
+    mapped.artist_profile = row.artist_profiles
+      ? {
+          id: row.artist_profiles.id,
+          stage_name: row.artist_profiles.stage_name,
+          slug: row.artist_profiles.slug,
+          category: row.artist_profiles.category,
+          city: row.artist_profiles.city,
+          profile_image_url: row.artist_profiles.profile_image_url,
+          is_verified: row.artist_profiles.is_verified,
+        }
+      : null;
+  }
+
+  if (mode === "artist" || mode === "detail") {
+    const defaultLabel =
+      reqType === "individual" ? "Individual Client" : "Business Client";
+    mapped.business_profile = row.profiles
+      ? {
+          id: row.profiles.id,
+          full_name:
+            row.profiles.full_name ||
+            (mode === "detail" ? "Business" : defaultLabel),
+          role:
+            mode === "detail"
+              ? row.profiles.role
+              : ((row.profiles.role as "business") || "business"),
+        }
+      : {
+          id:
+            mode === "detail"
+              ? row.business_id
+              : row.requester_id || row.business_id,
+          full_name: defaultLabel,
+          role: "business" as const,
+        };
+  }
+
+  if (mode === "artist") {
+    const defaultLabel =
+      reqType === "individual" ? "Individual Client" : "Business Client";
+    mapped.requester_profile = row.profiles
+      ? {
+          id: row.profiles.id,
+          full_name: row.profiles.full_name || defaultLabel,
+          role: reqType,
+        }
+      : {
+          id: row.requester_id || row.business_id,
+          full_name: defaultLabel,
+          role: reqType,
+        };
+  }
+
+  return mapped;
+}
+
 /**
  * Verify business session and database role in public.profiles
  * Fails closed on missing session, invalid role, or database read error.
  */
-async function verifyBusinessSession(
-  supabase: Awaited<ReturnType<typeof createClient>>
-): Promise<
-  | { authorized: true; userId: string; fullName: string }
-  | { authorized: false; error: string }
-> {
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-
-  if (authError || !user) {
-    return {
-      authorized: false,
-      error: "Authentication required. Please log in as a business account.",
-    };
-  }
-
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("role, full_name")
-    .eq("id", user.id)
-    .single();
-
-  if (profileError || !profile) {
-    return {
-      authorized: false,
-      error: "User profile not found. Please contact support.",
-    };
-  }
-
-  if (profile.role !== "business") {
-    return {
-      authorized: false,
-      error:
-        "Access denied. Only registered business accounts can perform this action.",
-    };
-  }
-
-  return {
-    authorized: true,
-    userId: user.id,
-    fullName: profile.full_name || "Business",
-  };
+async function verifyBusinessSession() {
+  return verifySessionRoles(["business"], {
+    unauth: "Authentication required. Please log in as a business account.",
+    wrongRole:
+      "Access denied. Only registered business accounts can perform this action.",
+  });
 }
 
 /**
  * Verify client (individual) session and database role in public.profiles
  * Fails closed on missing session, invalid role, or database read error.
  */
-async function verifyClientSession(
-  supabase: Awaited<ReturnType<typeof createClient>>
-): Promise<
-  | { authorized: true; userId: string; fullName: string }
-  | { authorized: false; error: string }
-> {
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-
-  if (authError || !user) {
-    return {
-      authorized: false,
-      error: "Authentication required. Please log in as an individual account.",
-    };
-  }
-
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("role, full_name")
-    .eq("id", user.id)
-    .single();
-
-  if (profileError || !profile) {
-    return {
-      authorized: false,
-      error: "User profile not found. Please contact support.",
-    };
-  }
-
-  if (profile.role !== "individual") {
-    return {
-      authorized: false,
-      error:
-        "Access denied. Only registered individual accounts can perform this action.",
-    };
-  }
-
-  return {
-    authorized: true,
-    userId: user.id,
-    fullName: profile.full_name || "Client",
-  };
+async function verifyClientSession() {
+  return verifySessionRoles(["individual"], {
+    unauth: "Authentication required. Please log in as an individual account.",
+    wrongRole:
+      "Access denied. Only registered individual accounts can perform this action.",
+  });
 }
 
 /**
  * Verify requester (business or individual) session and database role
  */
-async function verifyRequesterSession(
-  supabase: Awaited<ReturnType<typeof createClient>>
-): Promise<
-  | {
-      authorized: true;
-      userId: string;
-      fullName: string;
-      role: "business" | "individual";
-    }
-  | { authorized: false; error: string }
-> {
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-
-  if (authError || !user) {
-    return {
-      authorized: false,
-      error: "Authentication required. Please log in to continue.",
-    };
-  }
-
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("role, full_name")
-    .eq("id", user.id)
-    .single();
-
-  if (profileError || !profile) {
-    return {
-      authorized: false,
-      error: "User profile not found. Please contact support.",
-    };
-  }
-
-  if (profile.role !== "business" && profile.role !== "individual") {
-    return {
-      authorized: false,
-      error:
-        "Access denied. Only business or individual accounts can perform this action.",
-    };
-  }
-
-  return {
-    authorized: true,
-    userId: user.id,
-    fullName:
-      profile.full_name ||
-      (profile.role === "business" ? "Business Client" : "Individual Client"),
-    role: profile.role,
-  };
+async function verifyRequesterSession() {
+  return verifySessionRoles(["business", "individual"], {
+    unauth: "Authentication required. Please log in to continue.",
+    wrongRole:
+      "Access denied. Only business or individual accounts can perform this action.",
+  });
 }
 
 /**
  * Verify artist session and database role in public.profiles
  * Fails closed on missing session, invalid role, or database read error.
  */
-async function verifyArtistSession(
-  supabase: Awaited<ReturnType<typeof createClient>>
-): Promise<
-  | { authorized: true; userId: string; fullName: string }
-  | { authorized: false; error: string }
-> {
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-
-  if (authError || !user) {
-    return {
-      authorized: false,
-      error: "Authentication required. Please log in as an artist.",
-    };
-  }
-
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("role, full_name")
-    .eq("id", user.id)
-    .single();
-
-  if (profileError || !profile) {
-    return {
-      authorized: false,
-      error: "User profile not found. Please contact support.",
-    };
-  }
-
-  if (profile.role !== "artist") {
-    return {
-      authorized: false,
-      error:
-        "Access denied. Only registered artists can perform this action.",
-    };
-  }
-
-  return {
-    authorized: true,
-    userId: user.id,
-    fullName: profile.full_name || "Artist",
-  };
+async function verifyArtistSession() {
+  return verifySessionRoles(["artist"], {
+    unauth: "Authentication required. Please log in as an artist.",
+    wrongRole:
+      "Access denied. Only registered artists can perform this action.",
+  });
 }
 
 /**
  * Verify session for either party (business, artist, or admin)
  */
-async function verifyEnquiryPartySession(
-  supabase: Awaited<ReturnType<typeof createClient>>
-): Promise<
-  | {
-      authorized: true;
-      userId: string;
-      role: "business" | "artist" | "admin" | "individual";
-    }
-  | { authorized: false; error: string }
-> {
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-
-  if (authError || !user) {
-    return { authorized: false, error: "Authentication required." };
-  }
-
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("role")
-    .eq("id", user.id)
-    .single();
-
-  if (profileError || !profile) {
-    return { authorized: false, error: "User profile not found." };
-  }
-
-  const role = profile.role;
-  if (
-    role !== "business" &&
-    role !== "artist" &&
-    role !== "admin" &&
-    role !== "individual"
-  ) {
-    return { authorized: false, error: "Access denied." };
-  }
-
-  return { authorized: true, userId: user.id, role };
+async function verifyEnquiryPartySession() {
+  return verifySessionRoles(["business", "artist", "admin", "individual"], {
+    unauth: "Authentication required.",
+    wrongRole: "Access denied.",
+  });
 }
 
 // ==============================================================================
@@ -387,11 +341,11 @@ export async function submitBookingEnquiryAction(
     };
   }
 
-  const supabase = await createClient();
-  const session = await verifyRequesterSession(supabase);
+  const session = await verifyRequesterSession();
   if (!session.authorized) {
     return { success: false, error: session.error };
   }
+  const { supabase } = session;
 
   try {
     const messageText = parsed.data.businessMessage || parsed.data.message || null;
@@ -506,11 +460,11 @@ export async function markEnquirySeenAction(
     };
   }
 
-  const supabase = await createClient();
-  const session = await verifyArtistSession(supabase);
+  const session = await verifyArtistSession();
   if (!session.authorized) {
     return { success: false, error: session.error };
   }
+  const { supabase } = session;
 
   try {
     const { error } = await supabase.rpc("respond_to_booking_enquiry", {
@@ -560,11 +514,11 @@ export async function expressInterestAction(
     };
   }
 
-  const supabase = await createClient();
-  const session = await verifyArtistSession(supabase);
+  const session = await verifyArtistSession();
   if (!session.authorized) {
     return { success: false, error: session.error };
   }
+  const { supabase } = session;
 
   try {
     const { error } = await supabase.rpc("respond_to_booking_enquiry", {
@@ -614,11 +568,11 @@ export async function declineEnquiryAction(
     };
   }
 
-  const supabase = await createClient();
-  const session = await verifyArtistSession(supabase);
+  const session = await verifyArtistSession();
   if (!session.authorized) {
     return { success: false, error: session.error };
   }
+  const { supabase } = session;
 
   try {
     const { error } = await supabase.rpc("respond_to_booking_enquiry", {
@@ -668,11 +622,11 @@ export async function requestInfoAction(
     };
   }
 
-  const supabase = await createClient();
-  const session = await verifyArtistSession(supabase);
+  const session = await verifyArtistSession();
   if (!session.authorized) {
     return { success: false, error: session.error };
   }
+  const { supabase } = session;
 
   try {
     const { error } = await supabase.rpc("respond_to_booking_enquiry", {
@@ -717,11 +671,11 @@ export async function clarifyEnquiryAction(
     };
   }
 
-  const supabase = await createClient();
-  const session = await verifyRequesterSession(supabase);
+  const session = await verifyRequesterSession();
   if (!session.authorized) {
     return { success: false, error: session.error };
   }
+  const { supabase } = session;
 
   try {
     // Attempt v2 RPC first
@@ -787,11 +741,11 @@ export async function withdrawEnquiryAction(
     };
   }
 
-  const supabase = await createClient();
-  const session = await verifyRequesterSession(supabase);
+  const session = await verifyRequesterSession();
   if (!session.authorized) {
     return { success: false, error: session.error };
   }
+  const { supabase } = session;
 
   try {
     // Attempt v2 RPC first
@@ -857,11 +811,11 @@ export async function getBusinessEnquiriesAction(
   }
 
   const { status, limit, offset } = parsedFilter.data;
-  const supabase = await createClient();
-  const session = await verifyBusinessSession(supabase);
+  const session = await verifyBusinessSession();
   if (!session.authorized) {
     return { success: false, error: session.error };
   }
+  const { supabase } = session;
 
   try {
     let query = supabase
@@ -905,48 +859,9 @@ export async function getBusinessEnquiriesAction(
 
     // Map nested relational data to clean strongly-typed model
     const rows = (data || []) as unknown as DbEnquiryRow[];
-    const results: BookingEnquiryWithDetails[] = rows.map((row) => ({
-      id: row.id,
-      business_id: row.business_id,
-      requester_id: row.requester_id || row.business_id,
-      requester_type: row.requester_type || "business",
-      guest_count: row.guest_count ?? null,
-      artist_id: row.artist_id,
-      status: row.status,
-      event_date: row.event_date,
-      event_type: row.event_type,
-      event_location: row.event_location,
-      requirements: row.requirements,
-      indicative_budget:
-        row.indicative_budget !== null
-          ? typeof row.indicative_budget === "number"
-            ? row.indicative_budget
-            : parseFloat(row.indicative_budget)
-          : null,
-      business_message: row.business_message,
-      artist_response: row.artist_response,
-      business_clarification: row.business_clarification,
-      seen_at: row.seen_at,
-      responded_at: row.responded_at,
-      clarified_at: row.clarified_at,
-      created_at: row.created_at,
-      updated_at: row.updated_at,
-      artist_profile: row.artist_profiles
-        ? {
-            id: row.artist_profiles.id,
-            stage_name: row.artist_profiles.stage_name,
-            slug: row.artist_profiles.slug,
-            category: row.artist_profiles.category,
-            city: row.artist_profiles.city,
-            profile_image_url: row.artist_profiles.profile_image_url,
-            is_verified: row.artist_profiles.is_verified,
-          }
-        : null,
-      events: (row.booking_enquiry_events || []).sort(
-        (a: BookingEnquiryEvent, b: BookingEnquiryEvent) =>
-          new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
-      ),
-    }));
+    const results: BookingEnquiryWithDetails[] = rows.map((row) =>
+      mapDbEnquiryRow(row, "sender")
+    );
 
     return {
       success: true,
@@ -981,11 +896,11 @@ export async function getClientEnquiriesAction(
   }
 
   const { status, limit, offset } = parsedFilter.data;
-  const supabase = await createClient();
-  const session = await verifyClientSession(supabase);
+  const session = await verifyClientSession();
   if (!session.authorized) {
     return { success: false, error: session.error };
   }
+  const { supabase } = session;
 
   try {
     let query = supabase
@@ -1033,46 +948,8 @@ export async function getClientEnquiriesAction(
 
     const rows = (data || []) as unknown as DbEnquiryRow[];
     const results: BookingEnquiryWithDetails[] = rows.map((row) => ({
-      id: row.id,
-      business_id: row.business_id,
-      requester_id: row.requester_id || session.userId,
+      ...mapDbEnquiryRow(row, "sender", session.userId),
       requester_type: row.requester_type || "individual",
-      guest_count: row.guest_count ?? null,
-      artist_id: row.artist_id,
-      status: row.status,
-      event_date: row.event_date,
-      event_type: row.event_type,
-      event_location: row.event_location,
-      requirements: row.requirements,
-      indicative_budget:
-        row.indicative_budget !== null
-          ? typeof row.indicative_budget === "number"
-            ? row.indicative_budget
-            : parseFloat(row.indicative_budget)
-          : null,
-      business_message: row.business_message,
-      artist_response: row.artist_response,
-      business_clarification: row.business_clarification,
-      seen_at: row.seen_at,
-      responded_at: row.responded_at,
-      clarified_at: row.clarified_at,
-      created_at: row.created_at,
-      updated_at: row.updated_at,
-      artist_profile: row.artist_profiles
-        ? {
-            id: row.artist_profiles.id,
-            stage_name: row.artist_profiles.stage_name,
-            slug: row.artist_profiles.slug,
-            category: row.artist_profiles.category,
-            city: row.artist_profiles.city,
-            profile_image_url: row.artist_profiles.profile_image_url,
-            is_verified: row.artist_profiles.is_verified,
-          }
-        : null,
-      events: (row.booking_enquiry_events || []).sort(
-        (a: BookingEnquiryEvent, b: BookingEnquiryEvent) =>
-          new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
-      ),
     }));
 
     return {
@@ -1108,11 +985,11 @@ export async function getArtistEnquiriesAction(
   }
 
   const { status, limit, offset } = parsedFilter.data;
-  const supabase = await createClient();
-  const session = await verifyArtistSession(supabase);
+  const session = await verifyArtistSession();
   if (!session.authorized) {
     return { success: false, error: session.error };
   }
+  const { supabase } = session;
 
   try {
     let query = supabase
@@ -1156,78 +1033,9 @@ export async function getArtistEnquiriesAction(
 
     // Map nested relational data to clean strongly-typed model
     const rows = (data || []) as unknown as DbEnquiryRow[];
-    const results: BookingEnquiryWithDetails[] = rows.map((row) => {
-      const reqType =
-        row.requester_type ||
-        (row.profiles?.role === "individual" ? "individual" : "business");
-      return {
-        id: row.id,
-        business_id: row.business_id,
-        requester_id: row.requester_id || row.business_id,
-        requester_type: reqType,
-        guest_count: row.guest_count ?? null,
-        artist_id: row.artist_id,
-        status: row.status,
-        event_date: row.event_date,
-        event_type: row.event_type,
-        event_location: row.event_location,
-        requirements: row.requirements,
-        indicative_budget:
-          row.indicative_budget !== null
-            ? typeof row.indicative_budget === "number"
-              ? row.indicative_budget
-              : parseFloat(row.indicative_budget)
-            : null,
-        business_message: row.business_message,
-        artist_response: row.artist_response,
-        business_clarification: row.business_clarification,
-        seen_at: row.seen_at,
-        responded_at: row.responded_at,
-        clarified_at: row.clarified_at,
-        created_at: row.created_at,
-        updated_at: row.updated_at,
-        business_profile: row.profiles
-          ? {
-              id: row.profiles.id,
-              full_name:
-                row.profiles.full_name ||
-                (reqType === "individual"
-                  ? "Individual Client"
-                  : "Business Client"),
-              role: (row.profiles.role as "business") || "business",
-            }
-          : {
-              id: row.requester_id || row.business_id,
-              full_name:
-                reqType === "individual"
-                  ? "Individual Client"
-                  : "Business Client",
-              role: "business" as const,
-            },
-        requester_profile: row.profiles
-          ? {
-              id: row.profiles.id,
-              full_name:
-                row.profiles.full_name ||
-                (reqType === "individual"
-                  ? "Individual Client"
-                  : "Business Client"),
-              role: reqType,
-            }
-          : {
-              id: row.requester_id || row.business_id,
-              full_name:
-                reqType === "individual"
-                  ? "Individual Client"
-                  : "Business Client",
-              role: reqType,
-            },
-        events: (row.booking_enquiry_events || []).sort(
-          (a: BookingEnquiryEvent, b: BookingEnquiryEvent) =>
-            new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
-        ),
-      };
-    });
+    const results: BookingEnquiryWithDetails[] = rows.map((row) =>
+      mapDbEnquiryRow(row, "artist")
+    );
 
     return {
       success: true,
@@ -1259,11 +1067,11 @@ export async function getEnquiryDetailsAction(
     };
   }
 
-  const supabase = await createClient();
-  const session = await verifyEnquiryPartySession(supabase);
+  const session = await verifyEnquiryPartySession();
   if (!session.authorized) {
     return { success: false, error: session.error };
   }
+  const { supabase } = session;
 
   try {
     let query = supabase
@@ -1303,62 +1111,7 @@ export async function getEnquiryDetailsAction(
     }
 
     const row = data as unknown as DbEnquiryRow;
-    const reqType =
-      row.requester_type ||
-      (row.profiles?.role === "individual" ? "individual" : "business");
-    const result: BookingEnquiryWithDetails = {
-      id: row.id,
-      business_id: row.business_id,
-      requester_id: row.requester_id || row.business_id,
-      requester_type: reqType,
-      guest_count: row.guest_count ?? null,
-      artist_id: row.artist_id,
-      status: row.status,
-      event_date: row.event_date,
-      event_type: row.event_type,
-      event_location: row.event_location,
-      requirements: row.requirements,
-      indicative_budget:
-        row.indicative_budget !== null
-          ? typeof row.indicative_budget === "number"
-            ? row.indicative_budget
-            : parseFloat(row.indicative_budget)
-          : null,
-      business_message: row.business_message,
-      artist_response: row.artist_response,
-      business_clarification: row.business_clarification,
-      seen_at: row.seen_at,
-      responded_at: row.responded_at,
-      clarified_at: row.clarified_at,
-      created_at: row.created_at,
-      updated_at: row.updated_at,
-      artist_profile: row.artist_profiles
-        ? {
-            id: row.artist_profiles.id,
-            stage_name: row.artist_profiles.stage_name,
-            slug: row.artist_profiles.slug,
-            category: row.artist_profiles.category,
-            city: row.artist_profiles.city,
-            profile_image_url: row.artist_profiles.profile_image_url,
-            is_verified: row.artist_profiles.is_verified,
-          }
-        : null,
-      business_profile: row.profiles
-        ? {
-            id: row.profiles.id,
-            full_name: row.profiles.full_name || "Business",
-            role: row.profiles.role,
-          }
-        : {
-            id: row.business_id,
-            full_name: "Business Client",
-            role: "business" as const,
-          },
-      events: (row.booking_enquiry_events || []).sort(
-        (a: BookingEnquiryEvent, b: BookingEnquiryEvent) =>
-          new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
-      ),
-    };
+    const result: BookingEnquiryWithDetails = mapDbEnquiryRow(row, "detail");
 
     return {
       success: true,

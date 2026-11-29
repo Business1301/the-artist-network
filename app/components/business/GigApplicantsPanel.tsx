@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
+import SafeOptimizedImage from "@/app/components/SafeOptimizedImage";
 import type {
   BusinessGigApplicantItem,
   GigApplicationStatus,
@@ -96,32 +97,53 @@ export default function GigApplicantsPanel({
     applicationId: string,
     decision: "shortlisted" | "rejected"
   ) {
-    setActingId(applicationId);
-    setNotice(null);
+    if (actingId) return;
+    const previousApplicants = applicants;
     const feedbackText = feedbackByApp[applicationId]?.trim() || null;
 
-    const res = await reviewGigApplicationAction({
-      applicationId,
-      decision,
-      feedback: feedbackText,
-    });
+    const rollback = (errorText: string) => {
+      setApplicants(previousApplicants);
+      setNotice({ type: "error", text: errorText });
+    };
 
-    setActingId(null);
+    setActingId(applicationId);
+    setNotice(null);
+    setApplicants((prev) =>
+      prev.map((app) =>
+        app.application_id === applicationId
+          ? {
+              ...app,
+              status: decision,
+              business_feedback: feedbackText,
+              reviewed_at: new Date().toISOString(),
+            }
+          : app
+      )
+    );
 
-    if (!res.success) {
-      setNotice({
-        type: "error",
-        text: res.error || "Unable to update application status.",
+    try {
+      const res = await reviewGigApplicationAction({
+        applicationId,
+        decision,
+        feedback: feedbackText,
       });
-      return;
-    }
 
-    setNotice({
-      type: "success",
-      text: res.message || `Application marked as ${decision}.`,
-    });
-    await loadApplicants();
-    if (onReviewed) await onReviewed();
+      if (!res.success) {
+        rollback(res.error || "Unable to update application status.");
+        return;
+      }
+
+      setNotice({
+        type: "success",
+        text: res.message || `Application marked as ${decision}.`,
+      });
+      await fetchApplicants();
+      if (onReviewed) await onReviewed();
+    } catch {
+      rollback("Network error while updating applicant status. Changes were reverted.");
+    } finally {
+      setActingId(null);
+    }
   }
 
   const filtered =
@@ -239,10 +261,12 @@ export default function GigApplicantsPanel({
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                   <div className="flex items-start gap-3">
                     {app.profile_image_url ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
+                      <SafeOptimizedImage
                         src={app.profile_image_url}
                         alt={app.stage_name}
+                        width={44}
+                        height={44}
+                        sizes="44px"
                         className="w-11 h-11 rounded-xl object-cover border border-gray-200 flex-shrink-0"
                       />
                     ) : (

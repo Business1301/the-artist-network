@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { ZodError } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import { getVerifiedUserProfile } from "@/lib/supabase/authCache";
 import {
   ArtistCalendarEvent,
   CalendarActionResult,
@@ -38,38 +39,22 @@ function formatZodErrors(error: ZodError): Record<string, string[]> {
  * Fails closed on any session, network, or role mismatch
  */
 async function verifyArtistSession(
-  supabase: Awaited<ReturnType<typeof createClient>>
+  _supabase?: Awaited<ReturnType<typeof createClient>>
 ): Promise<
   | { authorized: true; userId: string; fullName: string }
   | { authorized: false; error: string }
 > {
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
+  void _supabase;
+  const session = await getVerifiedUserProfile();
 
-  if (authError || !user) {
+  if (!session) {
     return {
       authorized: false,
       error: "Authentication required. Please log in to manage your calendar.",
     };
   }
 
-  // Strictly verify role from database public.profiles (never metadata or cookies)
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("role, full_name")
-    .eq("id", user.id)
-    .single();
-
-  if (profileError || !profile) {
-    return {
-      authorized: false,
-      error: "User profile not found. Please contact support.",
-    };
-  }
-
-  if (profile.role !== "artist") {
+  if (session.profile.role !== "artist") {
     return {
       authorized: false,
       error: "Access denied. Only registered artists can manage calendar events.",
@@ -78,8 +63,8 @@ async function verifyArtistSession(
 
   return {
     authorized: true,
-    userId: user.id,
-    fullName: profile.full_name || "Artist",
+    userId: session.user.id,
+    fullName: session.profile.full_name || "Artist",
   };
 }
 

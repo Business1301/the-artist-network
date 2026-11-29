@@ -16,6 +16,30 @@ html {
   scroll-behavior: smooth;
 }
 
+/* Eliminate 300ms mobile tap delay on interactive navigation elements */
+a,
+button,
+[role="button"] {
+  touch-action: manipulation;
+}
+
+@keyframes nav-bar-advance {
+  0% {
+    transform: scaleX(0.08);
+  }
+  45% {
+    transform: scaleX(0.55);
+  }
+  100% {
+    transform: scaleX(0.86);
+  }
+}
+
+.animate-nav-progress {
+  transform-origin: left center;
+  animation: nav-bar-advance 1.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 /* Custom scrollbar */
 ::-webkit-scrollbar {
   width: 6px;

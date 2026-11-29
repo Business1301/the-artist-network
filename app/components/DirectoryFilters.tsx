@@ -32,7 +32,7 @@ export default function DirectoryFilters({
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const [, startTransition] = useTransition();
+  const [isPending, startTransition] = useTransition();
 
   // URL-driven state
   const currentQuery = searchParams.get("q") || "";
@@ -179,11 +179,10 @@ export default function DirectoryFilters({
           onClick={() => updateFilter("verifiedOnly", currentVerified ? "all" : "true")}
           aria-pressed={currentVerified}
           title="Filter to show only platform-verified artists"
-          className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl border text-sm font-semibold shadow-xs transition-all ${
-            currentVerified
-              ? "bg-emerald-50 border-emerald-300 text-emerald-800 ring-2 ring-emerald-500/20"
-              : "bg-white border-gray-300 hover:bg-gray-50 text-gray-700"
-          }`}
+          className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl border text-sm font-semibold shadow-xs transition-all ${currentVerified
+            ? "bg-emerald-50 border-emerald-300 text-emerald-800 ring-2 ring-emerald-500/20"
+            : "bg-white border-gray-300 hover:bg-gray-50 text-gray-700"
+            }`}
         >
           <svg
             className={`w-4 h-4 flex-shrink-0 ${currentVerified ? "text-emerald-600" : "text-gray-400"}`}
@@ -240,8 +239,14 @@ export default function DirectoryFilters({
       </div>
 
       {/* Results Count bar */}
-      <div className="max-w-xl mx-auto mt-3 text-center text-xs text-gray-400 font-medium">
-        Showing {totalResults} artist{totalResults === 1 ? "" : "s"}
+      <div className="max-w-xl mx-auto mt-3 text-center text-xs text-gray-400 font-medium flex items-center justify-center gap-2">
+        <span>Showing {totalResults} artist{totalResults === 1 ? "" : "s"}</span>
+        {isPending && (
+          <span className="inline-flex items-center gap-1 text-blue-600 font-semibold">
+            <span className="w-2.5 h-2.5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
+            Updating...
+          </span>
+        )}
       </div>
 
       {/* CITY SELECTION MODAL */}
@@ -268,11 +273,10 @@ export default function DirectoryFilters({
                   updateFilter("city", "all");
                   setCityModalOpen(false);
                 }}
-                className={`w-full text-left px-3 py-2.5 rounded-xl text-sm font-semibold transition-colors flex items-center justify-between ${
-                  currentCity === "all"
-                    ? "bg-blue-50 text-blue-600"
-                    : "text-gray-700 hover:bg-gray-50"
-                }`}
+                className={`w-full text-left px-3 py-2.5 rounded-xl text-sm font-semibold transition-colors flex items-center justify-between ${currentCity === "all"
+                  ? "bg-blue-50 text-blue-600"
+                  : "text-gray-700 hover:bg-gray-50"
+                  }`}
               >
                 <span>All Cities (Pan India)</span>
                 {currentCity === "all" && <span>✓</span>}
@@ -286,11 +290,10 @@ export default function DirectoryFilters({
                     updateFilter("city", city);
                     setCityModalOpen(false);
                   }}
-                  className={`w-full text-left px-3 py-2.5 rounded-xl text-sm font-medium transition-colors flex items-center justify-between ${
-                    currentCity === city
-                      ? "bg-blue-50 text-blue-600 font-bold"
-                      : "text-gray-700 hover:bg-gray-50"
-                  }`}
+                  className={`w-full text-left px-3 py-2.5 rounded-xl text-sm font-medium transition-colors flex items-center justify-between ${currentCity === city
+                    ? "bg-blue-50 text-blue-600 font-bold"
+                    : "text-gray-700 hover:bg-gray-50"
+                    }`}
                 >
                   <span>{city}</span>
                   {currentCity === city && <span>✓</span>}
@@ -328,22 +331,20 @@ export default function DirectoryFilters({
                   <button
                     type="button"
                     onClick={() => updateFilter("verifiedOnly", "all")}
-                    className={`py-2 px-3 rounded-xl text-xs font-semibold border transition-all text-center ${
-                      !currentVerified
-                        ? "bg-blue-50 border-blue-300 text-blue-700 font-bold"
-                        : "bg-gray-50 border-gray-200 text-gray-600 hover:bg-gray-100"
-                    }`}
+                    className={`py-2 px-3 rounded-xl text-xs font-semibold border transition-all text-center ${!currentVerified
+                      ? "bg-blue-50 border-blue-300 text-blue-700 font-bold"
+                      : "bg-gray-50 border-gray-200 text-gray-600 hover:bg-gray-100"
+                      }`}
                   >
                     All Artists
                   </button>
                   <button
                     type="button"
                     onClick={() => updateFilter("verifiedOnly", "true")}
-                    className={`py-2 px-3 rounded-xl text-xs font-semibold border transition-all flex items-center justify-center gap-1.5 ${
-                      currentVerified
-                        ? "bg-emerald-50 border-emerald-300 text-emerald-800 font-bold"
-                        : "bg-gray-50 border-gray-200 text-gray-600 hover:bg-gray-100"
-                    }`}
+                    className={`py-2 px-3 rounded-xl text-xs font-semibold border transition-all flex items-center justify-center gap-1.5 ${currentVerified
+                      ? "bg-emerald-50 border-emerald-300 text-emerald-800 font-bold"
+                      : "bg-gray-50 border-gray-200 text-gray-600 hover:bg-gray-100"
+                      }`}
                   >
                     <svg className="w-3.5 h-3.5 text-emerald-600" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
                       <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />

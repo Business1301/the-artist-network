@@ -2246,3 +2246,31 @@ All 16 scenarios executed with real JWT-authenticated synthetic accounts on stag
     - `ON DELETE RESTRICT` confirmed on `business_gig_applications_artist_id_fkey`, `business_gig_applications_gig_id_fkey`, and `business_gigs_business_id_fkey` (`SET NULL` on `business_gigs_moderated_by_fkey`).
     - Backfill & preservation confirmed: `missing_business_profiles = 0`, `null_or_blank_business_slugs = 0`; existing data preserved (`profiles_total = 16`, `artist_profiles = 5`, `business_profiles = 5`, `booking_enquiries = 43`, `booking_enquiry_events = 120`).
 - **Pre-Release Local Quality Gate (`feat/phase-6b`):** Ready for final verification (`verify_phase6b1_local.cjs`, `npx tsc --noEmit`, `npm run lint`, `npm run build`), fast-forward push of `a2c47f2` + Phase `6B-1` to `origin/master`, Netlify deployment check, and non-destructive Production smoke tests.
+
+---
+
+## 32. Website-Wide Performance Optimizations & Feature Isolation (2026-11-29)
+
+### 32.1 Independent Release Branches (Zero Cross-Contamination)
+- **`master` (`68a14e0`):** Untouched production baseline (`https://artist-net-v1.netlify.app`).
+- **`perf/website-performance` (Priority Release — Performance-Only):** Branched directly from `68a14e0`. Contains zero Artist-Only Business Directory UI/actions (`opportunities/businesses`, `businessDirectory.ts`, `BusinessProfileSettingsModal`) and zero dependency on SQL migration `20261201120000`.
+- **`feat/business-directory` (Separate Feature Branch):** Preserves the Artist-Only Business Directory + Business Profile settings + SQL migration `20261201120000` independently from `68a14e0`.
+- **`backup/combined-perf-bizdir`:** Local preservation snapshot of the combined pre-split workspace.
+
+### 32.2 Performance, Caching & Security Architecture (`perf/website-performance`)
+- **Zero-Wait Navigation & Progressive Streaming:**
+  - `next.config.ts`: Enables `cacheComponents: true` and `partialPrefetching: true`; configures `images.remotePatterns` strictly to `https://**.supabase.co/storage/v1/object/public/**`.
+  - `app/components/NavigationFeedback.tsx` & `app/layout.tsx`: Provides immediate top progress bar (`TanTopProgressBar`) on internal navigation clicks alongside route-level loading skeletons (`app/components/RouteSkeletons.tsx` + `loading.tsx` across `/artists`, `/artists/[slug]`, `/categories`, `/opportunities`, `/opportunities/business-gigs`, `/opportunities/business-gigs/[id]`, `/dashboard/*`, `/admin`, `/login`, `/signup`).
+  - `app/components/AuthShellWrappers.tsx`: Moves session-dependent `AuthNavbar` / `AuthFooter` inside `<Suspense>` so public shells stream immediately.
+- **Per-Request `React.cache()` Auth Deduplication & Prefetch Optimization:**
+  - `lib/supabase/authCache.ts`, `lib/auth/artist.ts`, `lib/auth/business.ts`, `lib/auth/client.ts`, `lib/auth/admin.ts`, `lib/auth/actionSession.ts`: Deduplicates `supabase.auth.getUser()` and `public.profiles` queries strictly per-request via `React.cache` (never cached across requests; `hasSupabaseAuthCookie()` avoids remote auth calls for unauthenticated visitors while fail-closed guards still verify `auth.getUser()` + `public.profiles.role`).
+  - `lib/supabase/proxy.ts`: Skips redundant Supabase session calls for anonymous router prefetches (`Next-Router-Prefetch: 1`) on non-protected public routes while preserving fail-closed `307` redirects, `Vary: Cookie`, and `private, no-cache, no-store, max-age=0, must-revalidate` + `CDN-Cache-Control: no-store` + `Netlify-CDN-Cache-Control: no-store` on sensitive routes.
+- **Public Artist Catalog Caching & Read-Your-Writes Freshness:**
+  - `lib/supabase/public.ts` & `lib/data/artists.ts`: Cookie-less `createPublicAnonClient()` + `"use cache"` with `cacheTag("public-artists")` and bounded `cacheLife` (`stale: 30, revalidate: 60, expire: 3600` on artist catalog and artist showcase; `stale: 300, revalidate: 300, expire: 3600` on categories/cities) querying only `profile_status = 'published'`.
+  - `lib/revalidate/publicCache.ts`, `app/actions/artist.ts`, `app/actions/admin.ts`: `revalidatePublicArtistCatalog(slug)` calls `updateTag("public-artists")` plus `revalidatePath` on `/`, `/artists`, `/artists/[slug]` across all artist self-edit/publish/unpublish/portfolio mutations and admin moderation actions.
+- **Netlify CDN Header Consistency (`lib/supabase/proxy.ts`):**
+  - `getStaticPublicNetlifyVary()` emits canonical comma/equals/pipe Netlify syntax (`query=__nextDataReq|_rsc, header=x-nextjs-data|x-next-debug-logging|next-router-prefetch|next-router-segment-prefetch|next-router-state-tree|next-url|rsc|accept-encoding, cookie=__prerender_bypass|__next_preview_data|sb-<ref>-auth-token|...-code-verifier`) identically across both anonymous durable-cached responses and authenticated `private, no-store` responses on `/categories`, `/privacy`, `/terms`, `/disclaimer`, `/community-guidelines`, `/contact`.
+- **Server-Preloaded Dashboards, Safe Images & Optimistic UI Rollback:**
+  - Parallelized server preloads on `/dashboard/artist`, `/dashboard/restaurant`, `/dashboard/client`, `/dashboard/artist/edit`, `/dashboard/artist/calendar`, `/opportunities`, and `/opportunities/business-gigs`.
+  - `app/components/SafeOptimizedImage.tsx`: Optimizes Supabase public storage images via `next/image` with automatic fallback on load error.
+  - `app/components/artist/ArtistGigApplicationsPanel.tsx`, `app/components/business/GigApplicantsPanel.tsx`, `app/components/business/BusinessGigsManager.tsx`: `try / catch / finally` optimistic UI rollback on both `{ success: false }` and thrown network errors with double-click lock guards.
