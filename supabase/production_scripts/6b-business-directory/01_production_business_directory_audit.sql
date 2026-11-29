@@ -6,6 +6,7 @@
 -- ==============================================================================
 
 SELECT 'summary' AS section,
+       'counts' AS item_name,
        json_build_object(
          'business_accounts_in_profiles', (SELECT COUNT(*) FROM public.profiles WHERE role = 'business'),
          'business_profiles_count', (SELECT COUNT(*) FROM public.business_profiles),
@@ -31,7 +32,7 @@ SELECT 'summary' AS section,
 UNION ALL
 
 SELECT 'business_profiles_policies',
-       policyname::text,
+       policyname::text AS item_name,
        cmd::text || ' (' || pg_catalog.array_to_string(roles, ', ') || ')' AS detail
 FROM pg_catalog.pg_policies
 WHERE schemaname = 'public' AND tablename = 'business_profiles'
