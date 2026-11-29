@@ -6,11 +6,20 @@ import dynamic from "next/dynamic";
 import { BookingEnquiryWithDetails } from "@/lib/enquiries/types";
 import BusinessEnquiriesPanel from "@/app/components/BusinessEnquiriesPanel";
 import { getBusinessPostedGigsAction } from "@/app/actions/businessGigs";
-import type { BusinessPostedGig } from "@/lib/gigs/types";
+import { getMyBusinessProfileAction } from "@/app/actions/businessDirectory";
+import {
+  BUSINESS_CATEGORY_LABELS,
+  type BusinessOwnProfile,
+  type BusinessPostedGig,
+} from "@/lib/gigs/types";
 import BusinessGigsManager from "@/app/components/business/BusinessGigsManager";
 
 const GigFormModal = dynamic(
   () => import("@/app/components/business/GigFormModal"),
+  { ssr: false }
+);
+const BusinessProfileSettingsModal = dynamic(
+  () => import("@/app/components/business/BusinessProfileSettingsModal"),
   { ssr: false }
 );
 
@@ -19,6 +28,7 @@ interface RestaurantDashboardClientProps {
   initialEnquiries: BookingEnquiryWithDetails[];
   initialGigs: BusinessPostedGig[];
   initialGigsError: string | null;
+  initialProfile: BusinessOwnProfile | null;
 }
 
 // ⚠️ MOCK DEMONSTRATION DATA for non-enquiry sections only
@@ -88,21 +98,33 @@ export default function RestaurantDashboardClient({
   initialEnquiries,
   initialGigs,
   initialGigsError,
+  initialProfile,
 }: RestaurantDashboardClientProps) {
   const [activeTab, setActiveTab] = useState<
     "lineup" | "enquiries" | "gigs" | "shortlist" | "specs"
   >("enquiries");
   const [showGigModal, setShowGigModal] = useState(false);
+  const [showProfileModal, setShowProfileModal] = useState(false);
   const [editingGig, setEditingGig] = useState<BusinessPostedGig | null>(null);
   const [gigBanner, setGigBanner] = useState<string | null>(null);
 
   // Preloaded authenticated user state
   const userEmail = initialUserEmail;
+  const [myProfile, setMyProfile] = useState<BusinessOwnProfile | null>(
+    initialProfile
+  );
   const [enquiries] = useState<BookingEnquiryWithDetails[]>(initialEnquiries);
   const isLoadingEnquiries = false;
   const [postedGigs, setPostedGigs] = useState<BusinessPostedGig[]>(initialGigs);
   const [isLoadingGigs, setIsLoadingGigs] = useState(false);
   const [gigsError, setGigsError] = useState<string | null>(initialGigsError);
+
+  const loadMyProfile = useCallback(async () => {
+    const profRes = await getMyBusinessProfileAction();
+    if (profRes.success) {
+      setMyProfile(profRes.data ?? null);
+    }
+  }, []);
 
   const loadPostedGigs = useCallback(async () => {
     setIsLoadingGigs(true);
@@ -177,19 +199,52 @@ export default function RestaurantDashboardClient({
                 <div>
                   <div className="flex flex-wrap items-center gap-2 mb-1">
                     <h1 className="text-xl sm:text-2xl font-extrabold text-gray-900">
-                      Business Dashboard
+                      {myProfile?.business_name || "Business Dashboard"}
                     </h1>
                     <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-purple-50 text-purple-700 border border-purple-200">
-                      Venue / Organiser
+                      {myProfile
+                        ? BUSINESS_CATEGORY_LABELS[myProfile.business_category] ||
+                          myProfile.business_category
+                        : "Venue / Organiser"}
                     </span>
+                    {myProfile?.is_verified && (
+                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        ✓ Verified
+                      </span>
+                    )}
+                    {myProfile && (
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                          myProfile.artist_directory_visible
+                            ? "bg-indigo-50 text-indigo-700 border-indigo-200"
+                            : "bg-gray-100 text-gray-600 border-gray-200"
+                        }`}
+                      >
+                        {myProfile.artist_directory_visible
+                          ? "Artist Directory: Visible"
+                          : "Artist Directory: Hidden"}
+                      </span>
+                    )}
                   </div>
                   <p className="text-xs sm:text-sm text-gray-500">
+                    {myProfile?.city
+                      ? `${myProfile.city}${myProfile.state ? `, ${myProfile.state}` : ""} · `
+                      : ""}
                     Publish live gigs to Artists, review applicants, send enquiries, and manage your bookings.
                   </p>
                 </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
+                {myProfile && (
+                  <button
+                    type="button"
+                    onClick={() => setShowProfileModal(true)}
+                    className="flex-1 md:flex-none text-center px-4 py-2.5 rounded-xl border border-purple-200 bg-purple-50 hover:bg-purple-100 text-purple-800 text-xs font-bold transition-colors cursor-pointer"
+                  >
+                    Profile &amp; Visibility
+                  </button>
+                )}
                 <Link
                   href="/artists"
                   className="flex-1 md:flex-none text-center px-4 py-2.5 rounded-xl border border-gray-200 hover:bg-gray-50 text-gray-700 text-xs font-semibold transition-colors"
@@ -209,6 +264,26 @@ export default function RestaurantDashboardClient({
               </div>
             </div>
           </div>
+
+          {myProfile && !myProfile.artist_directory_visible && myProfile.account_status === "active" && (
+            <div className="mb-8 p-4 rounded-2xl bg-indigo-50/80 border border-indigo-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-indigo-950">
+              <div>
+                <strong className="font-bold block">
+                  Your Business is currently hidden from the Artist-Only Business Directory
+                </strong>
+                <span className="text-indigo-800">
+                  Add your business category &amp; city and opt in to let registered Artists discover your venue even when you have no open gigs. Personal contact details stay strictly private.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowProfileModal(true)}
+                className="shrink-0 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-xs cursor-pointer transition-colors"
+              >
+                Enable Directory Visibility →
+              </button>
+            </div>
+          )}
 
           {/* Quick Metrics — Live where real data exists */}
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
@@ -523,6 +598,21 @@ export default function RestaurantDashboardClient({
                 await loadPostedGigs();
                 void gigId;
                 void mode;
+              }}
+            />
+          )}
+
+          {/* DB-Backed Business Profile & Artist Directory Visibility Modal */}
+          {showProfileModal && myProfile && (
+            <BusinessProfileSettingsModal
+              key={myProfile.updated_at}
+              isOpen={showProfileModal}
+              initialProfile={myProfile}
+              onClose={() => setShowProfileModal(false)}
+              onSuccess={async (message) => {
+                setShowProfileModal(false);
+                setGigBanner(message);
+                await loadMyProfile();
               }}
             />
           )}

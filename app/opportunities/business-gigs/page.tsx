@@ -92,6 +92,12 @@ export default function BusinessGigsPage() {
                 Direct performance openings published by businesses and hospitality venues across India.
               </p>
             </div>
+            <Link
+              href="/opportunities/businesses"
+              className="self-start sm:self-end px-4 py-2 rounded-xl border border-purple-200 bg-white hover:bg-purple-50 text-purple-700 text-xs font-bold shadow-xs transition-colors"
+            >
+              🏢 Browse Registered Businesses →
+            </Link>
           </div>
 
           <Suspense fallback={<DirectoryCardsSkeleton />}>

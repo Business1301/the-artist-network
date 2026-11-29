@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { requireBusiness } from "@/lib/auth/business";
 import { getBusinessEnquiriesAction } from "@/app/actions/enquiries";
 import { getBusinessPostedGigsAction } from "@/app/actions/businessGigs";
+import { getMyBusinessProfileAction } from "@/app/actions/businessDirectory";
 import { DashboardPanelSkeleton } from "@/app/components/RouteSkeletons";
 import RestaurantDashboardClient from "./RestaurantDashboardClient";
 
@@ -10,11 +11,13 @@ export const instant = false;
 
 async function RestaurantDashboardLoader() {
   await connection();
-  const [verifiedBusiness, enquiriesRes, gigsRes] = await Promise.all([
-    requireBusiness("/dashboard/restaurant"),
-    getBusinessEnquiriesAction({ status: "all", limit: 50 }),
-    getBusinessPostedGigsAction(),
-  ]);
+  const [verifiedBusiness, enquiriesRes, gigsRes, profileRes] =
+    await Promise.all([
+      requireBusiness("/dashboard/restaurant"),
+      getBusinessEnquiriesAction({ status: "all", limit: 50 }),
+      getBusinessPostedGigsAction(),
+      getMyBusinessProfileAction(),
+    ]);
 
   return (
     <RestaurantDashboardClient
@@ -26,6 +29,7 @@ async function RestaurantDashboardLoader() {
       initialGigsError={
         gigsRes.success ? null : gigsRes.error || "Unable to load posted gigs."
       }
+      initialProfile={profileRes.success ? profileRes.data ?? null : null}
     />
   );
 }

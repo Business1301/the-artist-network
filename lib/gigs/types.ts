@@ -128,6 +128,99 @@ export interface BusinessGigApplicantItem {
   created_at: string;
 }
 
+// ============================================================================
+// Artist-Only Business Directory & Venue Profile Types
+// ============================================================================
+
+export type BusinessCategory =
+  | "restaurant"
+  | "live_music_venue"
+  | "lounge_bar"
+  | "cafe"
+  | "hotel_resort"
+  | "event_organizer"
+  | "corporate"
+  | "general_business"
+  | "other";
+
+export const BUSINESS_CATEGORY_LABELS: Record<string, string> = {
+  restaurant: "Restaurant",
+  live_music_venue: "Live Music Venue",
+  lounge_bar: "Lounge & Bar",
+  cafe: "Café",
+  hotel_resort: "Hotel & Resort",
+  event_organizer: "Event Organizer",
+  corporate: "Corporate",
+  general_business: "General Business",
+  other: "Other",
+};
+
+/** Strictly public-safe projection returned by get_artist_business_directory RPC */
+export interface ActiveBusinessForArtist {
+  id: string;
+  slug: string;
+  business_name: string;
+  business_category: string;
+  city: string | null;
+  state: string | null;
+  public_locality: string | null;
+  description: string | null;
+  logo_url: string | null;
+  website_url: string | null;
+  instagram_url: string | null;
+  is_verified: boolean;
+  open_gig_count: number;
+  next_gig_date: string | null; // YYYY-MM-DD
+}
+
+/** Public-safe Business profile returned by get_artist_business_profile RPC */
+export interface BusinessPublicProfile
+  extends Omit<ActiveBusinessForArtist, "open_gig_count" | "next_gig_date"> {
+  cover_image_url: string | null;
+}
+
+/** Business owner's own dashboard profile & visibility state */
+export interface BusinessOwnProfile {
+  id: string;
+  business_name: string;
+  contact_name: string;
+  slug: string | null;
+  business_category: string;
+  city: string | null;
+  state: string | null;
+  public_locality: string | null;
+  description: string | null;
+  website_url: string | null;
+  instagram_url: string | null;
+  artist_directory_visible: boolean;
+  artist_directory_consented_at: string | null;
+  is_verified: boolean;
+  verification_status: string;
+  is_partner: boolean;
+  partner_opt_in: boolean;
+  account_status: string;
+  updated_at: string;
+}
+
+export interface BusinessDirectoryFilterParams {
+  search?: string;
+  category?: string;
+  city?: string;
+  hasOpenGigs?: boolean | null;
+}
+
+/** Sanitizes external URLs before rendering anchors so javascript:/data: URIs never pass */
+export function sanitizeHttpsUrl(rawUrl: string | null | undefined): string | null {
+  if (!rawUrl) return null;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== "https:") return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
 export interface ArtistEligibilityState {
   canApply: boolean;
   profileStatus: string | null;

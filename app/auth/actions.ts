@@ -42,6 +42,7 @@ export async function signUpAction(formData: {
   fullName?: string;
   contactName?: string;
   businessName?: string;
+  artistDirectoryVisible?: boolean;
 }): Promise<AuthResponse> {
   if (!isSupabaseConfigured()) {
     return {
@@ -51,7 +52,15 @@ export async function signUpAction(formData: {
     };
   }
 
-  const { email, password, role, fullName, contactName, businessName } = formData;
+  const {
+    email,
+    password,
+    role,
+    fullName,
+    contactName,
+    businessName,
+    artistDirectoryVisible,
+  } = formData;
 
   if (role !== "artist" && role !== "business" && role !== "individual") {
     return {
@@ -80,6 +89,7 @@ export async function signUpAction(formData: {
     metaData.contact_name = contactName || "";
     metaData.business_name = businessName || "";
     metaData.full_name = contactName || businessName || "";
+    metaData.artist_directory_visible = artistDirectoryVisible ? "true" : "false";
   }
 
   const siteUrl = await getTrustedSiteUrl();

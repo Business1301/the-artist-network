@@ -9,6 +9,8 @@ export default function robots(): MetadataRoute.Robots {
         disallow: [
           "/opportunities/business-gigs",
           "/opportunities/business-gigs/",
+          "/opportunities/businesses",
+          "/opportunities/businesses/",
           "/dashboard",
           "/dashboard/",
           "/admin",

@@ -135,9 +135,12 @@ export default function PrivacyPage() {
                 </div>
 
                 <div>
-                  <h3 className="font-bold text-gray-900 text-sm mb-1">D. Business Account Information</h3>
+                  <h3 className="font-bold text-gray-900 text-sm mb-1">D. Business Account Information &amp; Artist-Only Directory Consent</h3>
+                  <p className="text-xs sm:text-sm text-gray-600 mb-2">
+                    When registering as a business or venue, we collect your business/organization name, designated contact person&apos;s name, account email, and optional profile metadata (category, city, state, neighborhood locality, venue description, and official HTTPS website/Instagram links).
+                  </p>
                   <p className="text-xs sm:text-sm text-gray-600">
-                    When registering as a business or venue, we record your business name and designated contact name.
+                    Your designated <strong>contact name</strong>, account <strong>email address</strong>, phone details, and internal moderation records remain <strong>strictly confidential</strong> and are never published to Artists or the public. Only if you explicitly opt in at signup or inside your Business Dashboard (<code>/dashboard/restaurant</code>) will your organization name, category, city/locality, venue description, links, verification badge status, and open gig postings appear in the authenticated <strong>Artist-Only Business Directory</strong> (<code>/opportunities/businesses</code>). You may withdraw Artist Directory visibility consent at any time in your Business Dashboard, and suspended Business accounts are automatically hidden.
                   </p>
                 </div>
               </div>

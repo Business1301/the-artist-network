@@ -69,6 +69,7 @@ function revalidateGigPaths(gigId?: string) {
   revalidatePath("/dashboard/artist");
   revalidatePath("/opportunities");
   revalidatePath("/opportunities/business-gigs");
+  revalidatePath("/opportunities/businesses");
   if (gigId) {
     revalidatePath(`/dashboard/restaurant/gigs/${gigId}`);
     revalidatePath(`/opportunities/business-gigs/${gigId}`);

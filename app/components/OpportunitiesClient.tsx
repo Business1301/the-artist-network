@@ -2,8 +2,13 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import type { ArtistEligibilityState, ArtistVisibleGig } from "@/lib/gigs/types";
+import type {
+  ActiveBusinessForArtist,
+  ArtistEligibilityState,
+  ArtistVisibleGig,
+} from "@/lib/gigs/types";
 import ArtistBusinessGigsBoard from "./gigs/ArtistBusinessGigsBoard";
+import ArtistBusinessDirectoryBoard from "./business/ArtistBusinessDirectoryBoard";
 
 // ⚠️ SAMPLE DEMONSTRATION DATA ONLY per PROJECT_PLAN.md §5.7 & §13
 const sampleOpportunities = [
@@ -102,12 +107,14 @@ const opportunityTypes = [
 ];
 
 interface OpportunitiesClientProps {
-  initialTab?: "curated" | "business-gigs";
+  initialTab?: "curated" | "business-gigs" | "businesses";
   viewerState?: "unauthenticated" | "non_artist" | "artist";
   viewerRoleLabel?: string;
   initialBusinessGigs?: ArtistVisibleGig[];
   initialEligibility?: ArtistEligibilityState | null;
   initialGigsError?: string | null;
+  initialBusinesses?: ActiveBusinessForArtist[];
+  initialBusinessesError?: string | null;
 }
 
 export default function OpportunitiesClient({
@@ -117,10 +124,12 @@ export default function OpportunitiesClient({
   initialBusinessGigs = [],
   initialEligibility = null,
   initialGigsError = null,
+  initialBusinesses = [],
+  initialBusinessesError = null,
 }: OpportunitiesClientProps) {
-  const [sectionTab, setSectionTab] = useState<"curated" | "business-gigs">(
-    initialTab
-  );
+  const [sectionTab, setSectionTab] = useState<
+    "curated" | "business-gigs" | "businesses"
+  >(initialTab);
   const [selectedType, setSelectedType] = useState("All Opportunities");
 
   const filteredList = sampleOpportunities.filter(
@@ -176,11 +185,37 @@ export default function OpportunitiesClient({
               Artist Only
             </span>
           </button>
+          <button
+            type="button"
+            onClick={() => setSectionTab("businesses")}
+            className={`px-5 py-2.5 rounded-2xl text-xs sm:text-sm font-bold border transition-all cursor-pointer flex items-center gap-2 ${
+              sectionTab === "businesses"
+                ? "bg-indigo-600 text-white border-indigo-600 shadow-md shadow-indigo-200"
+                : "bg-white text-indigo-700 border-indigo-200 hover:bg-indigo-50"
+            }`}
+          >
+            <span>🏢 Business Directory</span>
+            <span
+              className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full ${
+                sectionTab === "businesses"
+                  ? "bg-white/20 text-white"
+                  : "bg-indigo-100 text-indigo-800"
+              }`}
+            >
+              Artist Only
+            </span>
+          </button>
           <Link
             href="/opportunities/business-gigs"
             className="text-xs font-semibold text-purple-600 hover:text-purple-800 underline underline-offset-2 px-2 py-1"
           >
             Open Full Business Gigs Page →
+          </Link>
+          <Link
+            href="/opportunities/businesses"
+            className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 underline underline-offset-2 px-2 py-1"
+          >
+            Full Business Directory →
           </Link>
         </div>
 
@@ -192,6 +227,14 @@ export default function OpportunitiesClient({
             initialEligibility={initialEligibility}
             initialLoadError={initialGigsError}
             loginRedirectPath="/opportunities?tab=business-gigs"
+          />
+        ) : sectionTab === "businesses" ? (
+          <ArtistBusinessDirectoryBoard
+            viewerState={viewerState}
+            viewerRoleLabel={viewerRoleLabel}
+            initialBusinesses={initialBusinesses}
+            initialLoadError={initialBusinessesError}
+            loginRedirectPath="/opportunities?tab=businesses"
           />
         ) : (
           <>

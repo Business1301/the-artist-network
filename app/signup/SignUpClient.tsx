@@ -23,6 +23,7 @@ function SignUpForm({ initialRole = "artist", redirectTo }: SignUpClientProps) {
   // Business Fields
   const [contactName, setContactName] = useState("");
   const [businessName, setBusinessName] = useState("");
+  const [allowArtistDirectory, setAllowArtistDirectory] = useState(false);
 
   // Common Fields
   const [email, setEmail] = useState("");
@@ -90,6 +91,7 @@ function SignUpForm({ initialRole = "artist", redirectTo }: SignUpClientProps) {
         fullName,
         contactName,
         businessName,
+        artistDirectoryVisible: role === "business" ? allowArtistDirectory : false,
       });
 
       setIsSubmitting(false);
@@ -487,6 +489,32 @@ function SignUpForm({ initialRole = "artist", redirectTo }: SignUpClientProps) {
               </p>
             )}
           </div>
+
+          {/* Optional Artist-Only Directory Consent for Businesses */}
+          {role === "business" && (
+            <div className="p-3.5 rounded-2xl border border-purple-200 bg-purple-50/50 space-y-1.5">
+              <div className="flex items-start">
+                <input
+                  id="artist-directory-consent"
+                  type="checkbox"
+                  checked={allowArtistDirectory}
+                  onChange={(e) => setAllowArtistDirectory(e.target.checked)}
+                  className="w-4 h-4 text-purple-600 border-gray-300 rounded focus:ring-purple-500 cursor-pointer mt-0.5"
+                />
+                <label
+                  htmlFor="artist-directory-consent"
+                  className="ml-2.5 block text-xs text-gray-700 leading-normal cursor-pointer"
+                >
+                  <strong className="text-gray-900">
+                    Show our Business in the Artist-only Business Directory (Optional)
+                  </strong>
+                  <span className="block text-[11px] text-gray-600 mt-0.5">
+                    Allows signed-in Artists to discover your Business name, category, city, and open gigs. Your personal contact name and email remain strictly private. You can update this anytime in your Business Dashboard.
+                  </span>
+                </label>
+              </div>
+            </div>
+          )}
 
           {/* Terms Checkbox */}
           <div className="pt-2">

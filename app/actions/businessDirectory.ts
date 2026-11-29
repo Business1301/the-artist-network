@@ -1,0 +1,224 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import {
+  formatZodErrors,
+  isValidUuid,
+  requireRoleActionSession,
+} from "@/lib/auth/actionSession";
+import {
+  updateBusinessProfileSchema,
+  type UpdateBusinessProfileInput,
+} from "@/lib/gigs/schemas";
+import type {
+  ActiveBusinessForArtist,
+  ArtistVisibleGig,
+  BusinessDirectoryFilterParams,
+  BusinessOwnProfile,
+  BusinessPublicProfile,
+  GigActionResult,
+} from "@/lib/gigs/types";
+
+function parseDirectoryRpcError(
+  error: { message?: string } | null,
+  fallback: string
+): string {
+  const msg = error?.message || "";
+  if (
+    msg.includes("Authentication required") ||
+    msg.includes("Access Denied") ||
+    msg.includes("Invalid input") ||
+    msg.includes("Business profile not found")
+  ) {
+    return msg;
+  }
+  return fallback;
+}
+
+/* ============================================================================
+ * ARTIST ACTIONS — Business Directory & Profile Discovery
+ * ============================================================================ */
+
+export async function getArtistBusinessDirectoryAction(
+  filters: BusinessDirectoryFilterParams = {}
+): Promise<GigActionResult<ActiveBusinessForArtist[]>> {
+  const session = await requireRoleActionSession("artist", {
+    unauthMsg: "Please log in as an Artist to browse registered Businesses.",
+    wrongRoleMsg:
+      "Access Denied: The Business Directory is exclusively accessible to registered Artist accounts.",
+  });
+  if (!session.authorized) {
+    return { success: false, error: session.error };
+  }
+
+  const { data, error } = await session.supabase.rpc(
+    "get_artist_business_directory",
+    {
+      p_search: filters.search?.trim() || null,
+      p_category: filters.category?.trim() || null,
+      p_city: filters.city?.trim() || null,
+      p_has_open_gigs: filters.hasOpenGigs === true ? true : null,
+      p_limit: 50,
+      p_offset: 0,
+    }
+  );
+
+  if (error) {
+    return {
+      success: false,
+      error: parseDirectoryRpcError(error, "Unable to load business directory."),
+    };
+  }
+
+  return {
+    success: true,
+    data: (data || []) as ActiveBusinessForArtist[],
+  };
+}
+
+export async function getArtistBusinessProfileAction(
+  slug: string
+): Promise<GigActionResult<BusinessPublicProfile | null>> {
+  const session = await requireRoleActionSession("artist", {
+    unauthMsg: "Please log in as an Artist to view Business profiles.",
+    wrongRoleMsg:
+      "Access Denied: Business profiles are exclusively visible to registered Artist accounts.",
+  });
+  if (!session.authorized) {
+    return { success: false, error: session.error };
+  }
+
+  const cleaned = typeof slug === "string" ? slug.trim() : "";
+  if (!cleaned) {
+    return { success: true, data: null };
+  }
+
+  const { data, error } = await session.supabase.rpc(
+    "get_artist_business_profile",
+    { p_slug: cleaned }
+  );
+
+  if (error) {
+    return {
+      success: false,
+      error: parseDirectoryRpcError(error, "Unable to load business profile."),
+    };
+  }
+
+  const row = Array.isArray(data) ? data[0] ?? null : data ?? null;
+  return {
+    success: true,
+    data: row as BusinessPublicProfile | null,
+  };
+}
+
+export async function getArtistBusinessDirectoryGigsAction(
+  businessId: string
+): Promise<GigActionResult<ArtistVisibleGig[]>> {
+  const session = await requireRoleActionSession("artist", {
+    unauthMsg: "Please log in as an Artist to view Business gigs.",
+    wrongRoleMsg:
+      "Access Denied: Business Gigs are exclusively accessible to registered Artist accounts.",
+  });
+  if (!session.authorized) {
+    return { success: false, error: session.error };
+  }
+
+  if (!isValidUuid(businessId)) {
+    return { success: true, data: [] };
+  }
+
+  const { data, error } = await session.supabase.rpc(
+    "get_artist_business_directory_gigs",
+    { p_business_id: businessId.trim() }
+  );
+
+  if (error) {
+    return {
+      success: false,
+      error: parseDirectoryRpcError(error, "Unable to load gigs for this business."),
+    };
+  }
+
+  return {
+    success: true,
+    data: (data || []) as ArtistVisibleGig[],
+  };
+}
+
+/* ============================================================================
+ * BUSINESS OWNER ACTIONS — Profile Details & Artist Directory Consent Toggle
+ * ============================================================================ */
+
+export async function getMyBusinessProfileAction(): Promise<
+  GigActionResult<BusinessOwnProfile | null>
+> {
+  const session = await requireRoleActionSession("business");
+  if (!session.authorized) {
+    return { success: false, error: session.error };
+  }
+
+  const { data, error } = await session.supabase.rpc("get_my_business_profile");
+
+  if (error) {
+    return {
+      success: false,
+      error: parseDirectoryRpcError(error, "Unable to load your business profile."),
+    };
+  }
+
+  const row = Array.isArray(data) ? data[0] ?? null : data ?? null;
+  return {
+    success: true,
+    data: row as BusinessOwnProfile | null,
+  };
+}
+
+export async function updateMyBusinessProfileAction(
+  input: UpdateBusinessProfileInput
+): Promise<GigActionResult<boolean>> {
+  const session = await requireRoleActionSession("business");
+  if (!session.authorized) {
+    return { success: false, error: session.error };
+  }
+
+  const parsed = updateBusinessProfileSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      success: false,
+      error: "Please fix the highlighted profile fields.",
+      validationErrors: formatZodErrors(parsed.error),
+    };
+  }
+
+  const v = parsed.data;
+  const { error } = await session.supabase.rpc("update_my_business_profile", {
+    p_business_name: v.businessName,
+    p_business_category: v.businessCategory,
+    p_city: v.city,
+    p_state: v.state,
+    p_public_locality: v.publicLocality,
+    p_description: v.description,
+    p_website_url: v.websiteUrl,
+    p_instagram_url: v.instagramUrl,
+    p_artist_directory_visible: v.artistDirectoryVisible,
+  });
+
+  if (error) {
+    return {
+      success: false,
+      error: parseDirectoryRpcError(error, "Unable to save business profile."),
+    };
+  }
+
+  revalidatePath("/dashboard/restaurant");
+  revalidatePath("/opportunities");
+  revalidatePath("/opportunities/businesses");
+  return {
+    success: true,
+    message: v.artistDirectoryVisible
+      ? "Business profile saved and discoverable in the Artist-only Business Directory."
+      : "Business profile saved. Your venue is currently hidden from the Artist Business Directory.",
+    data: true,
+  };
+}

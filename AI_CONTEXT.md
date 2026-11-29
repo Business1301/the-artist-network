@@ -2274,3 +2274,19 @@ All 16 scenarios executed with real JWT-authenticated synthetic accounts on stag
   - Parallelized server preloads on `/dashboard/artist`, `/dashboard/restaurant`, `/dashboard/client`, `/dashboard/artist/edit`, `/dashboard/artist/calendar`, `/opportunities`, and `/opportunities/business-gigs`.
   - `app/components/SafeOptimizedImage.tsx`: Optimizes Supabase public storage images via `next/image` with automatic fallback on load error.
   - `app/components/artist/ArtistGigApplicationsPanel.tsx`, `app/components/business/GigApplicantsPanel.tsx`, `app/components/business/BusinessGigsManager.tsx`: `try / catch / finally` optimistic UI rollback on both `{ success: false }` and thrown network errors with double-click lock guards.
+
+---
+
+## 33. Integrated Artist-Only Business Directory (`integ/business-directory`, 2026-11-29)
+
+- **Branch & Integration:** Cherry-picked `feat/business-directory` (`d5a2743`) onto the live performance baseline (`47f91e7` on `master`) in a separate local integration branch `integ/business-directory` without altering `master`, `feat/business-directory`, `perf/website-performance`, or `backup/combined-perf-bizdir`.
+- **Preserved Performance Baseline (`47f91e7`):**
+  - Kept `AuthShellWrappers`, `RouteSkeletons`, `SafeOptimizedImage`, `lib/auth/actionSession.ts`, server-side `Promise.all` preloads, `Cache-Control: private, no-store` isolation, and all public/CDN caching rules intact across `/opportunities`, `/opportunities/businesses`, `/opportunities/businesses/[slug]`, `/dashboard/artist`, and `/dashboard/restaurant`.
+- **Business Directory Capabilities Integrated:**
+  - Artist-only Business Directory (`/opportunities/businesses` + `/opportunities?tab=businesses`) with search by business name and filters for category, city, and open gigs.
+  - Zero-PII detail page (`/opportunities/businesses/[slug]`) surfacing verified badge strictly when `(is_verified AND verification_status = 'verified')` alongside open gigs if any, plus Businesses with zero posted gigs.
+  - Business Dashboard (`/dashboard/restaurant`) `Profile & Visibility` management (`BusinessProfileSettingsModal` via `update_my_business_profile()`, preserving `enforce_business_profile_protection()` protected column guards) and consent banner for opt-in visibility (`artist_directory_visible BOOLEAN NOT NULL DEFAULT false`).
+- **Database Migration & Manual Production Runbook:**
+  - Migration file: `supabase/migrations/20261201120000_phase6b1_artist_business_directory.sql` (not yet executed against Production).
+  - Added `supabase/production_scripts/6b-business-directory/03_production_directory_ledger_and_reload.sql` to record `20261201120000` in `supabase_migrations.schema_migrations` and issue `NOTIFY pgrst, 'reload schema'` after manual Owner execution in the Supabase SQL Editor.
+  - Existing onboarded Businesses default to `artist_directory_visible = false` (hidden from directory until explicit opt-in, while active gigs remain visible via `get_artist_business_gigs`), pending Owner approval on whether to keep opt-in vs backfill existing verified Businesses.

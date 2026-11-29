@@ -11,7 +11,9 @@ import {
   getArtistBusinessGigsAction,
   getArtistEligibilityAction,
 } from "@/app/actions/businessGigs";
+import { getArtistBusinessDirectoryAction } from "@/app/actions/businessDirectory";
 import type {
+  ActiveBusinessForArtist,
   ArtistEligibilityState,
   ArtistVisibleGig,
 } from "@/lib/gigs/types";
@@ -32,8 +34,12 @@ async function OpportunitiesContent({
   await connection();
   const [currentUser, sp] = await Promise.all([getCurrentUser(), searchParams]);
 
-  const initialTab: "curated" | "business-gigs" =
-    sp?.tab === "business-gigs" ? "business-gigs" : "curated";
+  const initialTab: "curated" | "business-gigs" | "businesses" =
+    sp?.tab === "business-gigs"
+      ? "business-gigs"
+      : sp?.tab === "businesses"
+      ? "businesses"
+      : "curated";
 
   const viewerState: "unauthenticated" | "non_artist" | "artist" = !currentUser
     ? "unauthenticated"
@@ -44,12 +50,15 @@ async function OpportunitiesContent({
   let initialBusinessGigs: ArtistVisibleGig[] = [];
   let initialEligibility: ArtistEligibilityState | null = null;
   let initialGigsError: string | null = null;
+  let initialBusinesses: ActiveBusinessForArtist[] = [];
+  let initialBusinessesError: string | null = null;
 
-  // Strictly fetch private Business Gigs ONLY when DB-verified role === "artist"
+  // Strictly fetch private Business Gigs & Business Directory ONLY when DB-verified role === "artist"
   if (viewerState === "artist") {
-    const [gigsRes, eligRes] = await Promise.all([
+    const [gigsRes, eligRes, dirRes] = await Promise.all([
       getArtistBusinessGigsAction({}),
       getArtistEligibilityAction(),
+      getArtistBusinessDirectoryAction({}),
     ]);
     if (gigsRes.success && gigsRes.data) {
       initialBusinessGigs = gigsRes.data;
@@ -58,6 +67,12 @@ async function OpportunitiesContent({
     }
     if (eligRes.success && eligRes.data) {
       initialEligibility = eligRes.data;
+    }
+    if (dirRes.success && dirRes.data) {
+      initialBusinesses = dirRes.data;
+    } else {
+      initialBusinessesError =
+        dirRes.error || "Unable to load registered businesses.";
     }
   }
 
@@ -69,6 +84,8 @@ async function OpportunitiesContent({
       initialBusinessGigs={initialBusinessGigs}
       initialEligibility={initialEligibility}
       initialGigsError={initialGigsError}
+      initialBusinesses={initialBusinesses}
+      initialBusinessesError={initialBusinessesError}
     />
   );
 }

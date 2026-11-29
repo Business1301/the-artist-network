@@ -628,13 +628,13 @@ export default function ArtistDashboardClient({
                   </div>
                   <div>
                     <div className="flex items-center gap-2">
-                      <h3 className="text-sm font-bold text-gray-900">Business Gigs Board</h3>
+                      <h3 className="text-sm font-bold text-gray-900">Business Discovery &amp; Gigs Board</h3>
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200">
                         Artist Only
                       </span>
                     </div>
                     <p className="text-[11px] text-gray-500 mt-0.5">
-                      Browse private venue openings posted by businesses and track your applications
+                      Browse registered businesses, explore open venue gigs, and track your applications
                     </p>
                   </div>
                 </div>
@@ -647,6 +647,12 @@ export default function ArtistDashboardClient({
                   >
                     My Applications ({gigApplications.length})
                   </button>
+                  <Link
+                    href="/opportunities/businesses"
+                    className="px-4 py-2 rounded-xl border border-purple-200 bg-purple-50 hover:bg-purple-100 text-purple-700 text-xs font-bold transition-colors"
+                  >
+                    Browse Businesses →
+                  </Link>
                   <Link
                     href="/opportunities/business-gigs"
                     className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold transition-colors"

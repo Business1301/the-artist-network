@@ -4,6 +4,7 @@
  */
 
 import { z } from "zod";
+import { validateInstagramUrl } from "@/lib/utils/socialUrls";
 import {
   getMaxEventIstDateStr,
   getTodayIstDateStr,
@@ -217,3 +218,69 @@ export type CreateGigInput = z.input<typeof createGigSchema>;
 export type UpdateGigInput = z.input<typeof updateGigSchema>;
 export type SubmitGigApplicationInput = z.input<typeof submitGigApplicationSchema>;
 export type ReviewGigApplicationInput = z.input<typeof reviewGigApplicationSchema>;
+
+export const BUSINESS_CATEGORY_VALUES = [
+  "restaurant",
+  "live_music_venue",
+  "lounge_bar",
+  "cafe",
+  "hotel_resort",
+  "event_organizer",
+  "corporate",
+  "general_business",
+  "other",
+] as const;
+
+const optionalTrimmedText = (maxLen: number, label: string) =>
+  z
+    .string()
+    .trim()
+    .max(maxLen, { message: `${label} cannot exceed ${maxLen} characters` })
+    .optional()
+    .nullable()
+    .transform((v) => (v && v.length > 0 ? v : null));
+
+export const updateBusinessProfileSchema = z.object({
+  businessName: z
+    .string()
+    .trim()
+    .min(2, { message: "Business name must be at least 2 characters" })
+    .max(120, { message: "Business name cannot exceed 120 characters" }),
+  businessCategory: z.enum(BUSINESS_CATEGORY_VALUES, {
+    message: "Please select a valid business category",
+  }),
+  city: optionalTrimmedText(100, "City"),
+  state: optionalTrimmedText(100, "State"),
+  publicLocality: optionalTrimmedText(150, "Neighborhood / locality"),
+  description: optionalTrimmedText(2000, "Description"),
+  websiteUrl: optionalTrimmedText(300, "Website URL").superRefine((val, ctx) => {
+    if (!val) return;
+    try {
+      const u = new URL(val);
+      if (u.protocol !== "https:") {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Website URL must start with https://",
+        });
+      }
+    } catch {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Please enter a valid https:// website URL",
+      });
+    }
+  }),
+  instagramUrl: optionalTrimmedText(300, "Instagram URL").superRefine((val, ctx) => {
+    if (!val) return;
+    const res = validateInstagramUrl(val);
+    if (!res.isValid) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: res.error || "Please enter a valid Instagram profile URL",
+      });
+    }
+  }),
+  artistDirectoryVisible: z.boolean(),
+});
+
+export type UpdateBusinessProfileInput = z.input<typeof updateBusinessProfileSchema>;
