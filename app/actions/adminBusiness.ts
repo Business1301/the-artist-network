@@ -4,13 +4,17 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { requireAdmin } from "@/lib/auth/admin";
 import type { AdminActionResult } from "@/app/actions/admin";
-import { adminModerateBusinessSchema } from "@/lib/gigs/schemas";
+import {
+  adminModerateBusinessSchema,
+  VERIFICATION_DOC_PATH_REGEX,
+} from "@/lib/gigs/schemas";
 import type {
   AdminBusinessAuditRecord,
   AdminBusinessModerationAction,
   AdminBusinessModerationItem,
+  AdminBusinessVerificationApplication,
 } from "@/lib/gigs/types";
-import { formatZodErrors } from "@/lib/auth/actionSession";
+import { formatZodErrors, isValidUuid } from "@/lib/auth/actionSession";
 
 function revalidateBusinessModerationPaths(slug?: string | null) {
   revalidatePath("/admin");
@@ -93,6 +97,10 @@ export async function adminModerateBusinessAction(input: {
 
   const actionMessages: Record<AdminBusinessModerationAction, string> = {
     verify_business: "Business verification badge granted.",
+    review_business_verification:
+      "Business verification application marked Under Review.",
+    reject_business_verification:
+      "Business verification application rejected with reason logged.",
     unverify_business: "Business verification badge revoked.",
     suspend_business: "Business account suspended and hidden from discovery.",
     reinstate_business: "Business account reinstated to active standing.",
@@ -105,6 +113,104 @@ export async function adminModerateBusinessAction(input: {
     success: true,
     message: actionMessages[parsed.data.action],
     data,
+  };
+}
+
+/**
+ * Retrieve submitted Business verification applications (with registration details
+ * and private storage object references) for the Owner Admin dashboard.
+ */
+export async function getAdminBusinessVerificationApplicationsAction(): Promise<
+  AdminBusinessVerificationApplication[]
+> {
+  await requireAdmin();
+  const supabase = await createClient();
+
+  const { data, error } = await supabase.rpc(
+    "admin_get_business_verification_applications"
+  );
+
+  if (error) {
+    throw new Error(
+      `Database error querying business verification applications: ${error.message}`
+    );
+  }
+
+  return (data || []) as AdminBusinessVerificationApplication[];
+}
+
+/**
+ * Generate a short-lived (60-second) signed URL for inspecting a Business's
+ * private verification document. Uses authenticated Owner Admin RLS rather than service_role.
+ */
+export async function adminGetVerificationDocSignedUrlAction(input: {
+  applicationId: string;
+  docPath: string;
+}): Promise<AdminActionResult & { signedUrl?: string }> {
+  await requireAdmin();
+
+  const applicationId = input.applicationId?.trim();
+  const docPath = input.docPath?.trim();
+
+  if (!applicationId || !isValidUuid(applicationId)) {
+    return { success: false, message: "Invalid verification application ID." };
+  }
+
+  if (
+    !docPath ||
+    docPath.includes("..") ||
+    docPath.includes("://") ||
+    docPath.includes("\\") ||
+    !VERIFICATION_DOC_PATH_REGEX.test(docPath)
+  ) {
+    return {
+      success: false,
+      message: "Invalid supporting document path format.",
+    };
+  }
+
+  const supabase = await createClient();
+  const { data: appRow, error: lookupError } = await supabase
+    .from("business_verification_applications")
+    .select("id, supporting_doc_paths")
+    .eq("id", applicationId)
+    .maybeSingle();
+
+  if (lookupError || !appRow) {
+    return {
+      success: false,
+      message: "Unable to verify ownership of the requested document.",
+    };
+  }
+
+  const listedPaths = Array.isArray(appRow.supporting_doc_paths)
+    ? (appRow.supporting_doc_paths as string[])
+    : [];
+  if (!listedPaths.includes(docPath)) {
+    return {
+      success: false,
+      message:
+        "Access Denied: Document is not linked to the specified verification application.",
+    };
+  }
+
+  const { data, error } = await supabase.storage
+    .from("business-verification-docs")
+    .createSignedUrl(docPath, 60);
+
+  if (error || !data?.signedUrl) {
+    return {
+      success: false,
+      message:
+        error?.message ||
+        "Unable to generate temporary signed URL for verification document.",
+    };
+  }
+
+  return {
+    success: true,
+    message: "Temporary 60-second secure document link ready.",
+    signedUrl: data.signedUrl,
   };
 }
 

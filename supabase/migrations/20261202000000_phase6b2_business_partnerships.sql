@@ -58,6 +58,12 @@ ALTER TABLE public.business_profiles
   ADD COLUMN IF NOT EXISTS partner_reviewed_at              TIMESTAMPTZ;
 
 ALTER TABLE public.business_profiles
+  DROP CONSTRAINT IF EXISTS business_profiles_verification_status_check;
+ALTER TABLE public.business_profiles
+  ADD CONSTRAINT business_profiles_verification_status_check
+    CHECK (verification_status IN ('unverified', 'pending', 'under_review', 'verified', 'rejected', 'revoked'));
+
+ALTER TABLE public.business_profiles
   DROP CONSTRAINT IF EXISTS business_profiles_partner_status_check;
 ALTER TABLE public.business_profiles
   ADD CONSTRAINT business_profiles_partner_status_check
@@ -113,7 +119,9 @@ CREATE TABLE IF NOT EXISTS public.admin_business_audit_logs (
   target_business_id   UUID        NOT NULL,
   target_business_name TEXT        NOT NULL,
   action               TEXT        NOT NULL CHECK (action IN (
+    'review_business_verification',
     'verify_business',
+    'reject_business_verification',
     'unverify_business',
     'suspend_business',
     'reinstate_business',
@@ -143,6 +151,147 @@ CREATE POLICY "Admins can view business audit logs"
   FOR SELECT
   TO authenticated
   USING (public.is_admin());
+
+-- 2B. Business Verification Applications Table (Owner Business + Admin Only; ON DELETE RESTRICT)
+CREATE TABLE IF NOT EXISTS public.business_verification_applications (
+  id                      UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+  business_id             UUID        NOT NULL REFERENCES public.business_profiles(id) ON DELETE RESTRICT,
+  legal_business_name     TEXT        NOT NULL
+    CHECK (pg_catalog.char_length(pg_catalog.btrim(legal_business_name)) BETWEEN 2 AND 150),
+  business_category       TEXT        NOT NULL CHECK (business_category IN (
+    'restaurant',
+    'live_music_venue',
+    'lounge_bar',
+    'cafe',
+    'hotel_resort',
+    'event_organizer',
+    'corporate',
+    'general_business',
+    'other'
+  )),
+  registered_city         TEXT        NOT NULL
+    CHECK (pg_catalog.char_length(pg_catalog.btrim(registered_city)) BETWEEN 2 AND 100),
+  registered_address      TEXT        NOT NULL
+    CHECK (pg_catalog.char_length(pg_catalog.btrim(registered_address)) BETWEEN 5 AND 300),
+  official_contact_name   TEXT        NOT NULL
+    CHECK (pg_catalog.char_length(pg_catalog.btrim(official_contact_name)) BETWEEN 2 AND 120),
+  official_phone          TEXT        NOT NULL
+    CHECK (pg_catalog.char_length(pg_catalog.btrim(official_phone)) BETWEEN 7 AND 25),
+  official_email          TEXT        NOT NULL
+    CHECK (pg_catalog.char_length(pg_catalog.btrim(official_email)) BETWEEN 5 AND 180),
+  registration_type       TEXT        NOT NULL CHECK (registration_type IN (
+    'gst',
+    'fssai',
+    'shop_act',
+    'msme_udyam',
+    'company_cin',
+    'trade_license',
+    'pan',
+    'other'
+  )),
+  registration_number_ref TEXT        NOT NULL
+    CHECK (pg_catalog.char_length(pg_catalog.btrim(registration_number_ref)) BETWEEN 3 AND 100),
+  supporting_doc_paths    TEXT[]      NOT NULL
+    CHECK (pg_catalog.cardinality(supporting_doc_paths) BETWEEN 1 AND 5),
+  applicant_notes         TEXT
+    CHECK (applicant_notes IS NULL OR pg_catalog.char_length(applicant_notes) <= 1000),
+  status                  TEXT        NOT NULL DEFAULT 'pending'
+    CHECK (status IN ('pending', 'under_review', 'approved', 'rejected', 'revoked', 'superseded')),
+  admin_reviewer_id       UUID        REFERENCES public.profiles(id) ON DELETE SET NULL,
+  admin_decision_notes    TEXT
+    CHECK (admin_decision_notes IS NULL OR pg_catalog.char_length(admin_decision_notes) <= 1000),
+  reviewed_at             TIMESTAMPTZ,
+  created_at              TIMESTAMPTZ NOT NULL DEFAULT pg_catalog.now(),
+  updated_at              TIMESTAMPTZ NOT NULL DEFAULT pg_catalog.now()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_business_verif_one_active_per_biz
+  ON public.business_verification_applications (business_id)
+  WHERE status IN ('pending', 'under_review');
+
+CREATE INDEX IF NOT EXISTS idx_business_verif_status_created
+  ON public.business_verification_applications (status, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_business_verif_business_created
+  ON public.business_verification_applications (business_id, created_at DESC);
+
+DROP TRIGGER IF EXISTS trg_business_verif_updated_at ON public.business_verification_applications;
+CREATE TRIGGER trg_business_verif_updated_at
+  BEFORE UPDATE ON public.business_verification_applications
+  FOR EACH ROW
+  EXECUTE FUNCTION public.set_phase6b_updated_at();
+
+ALTER TABLE public.business_verification_applications ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.business_verification_applications FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON TABLE public.business_verification_applications TO authenticated;
+
+DROP POLICY IF EXISTS "Businesses can view own verification applications" ON public.business_verification_applications;
+CREATE POLICY "Businesses can view own verification applications"
+  ON public.business_verification_applications
+  FOR SELECT
+  TO authenticated
+  USING (business_id = auth.uid() AND public.current_user_role() = 'business');
+
+DROP POLICY IF EXISTS "Admins can view all verification applications" ON public.business_verification_applications;
+CREATE POLICY "Admins can view all verification applications"
+  ON public.business_verification_applications
+  FOR SELECT
+  TO authenticated
+  USING (public.is_admin());
+
+-- 2C. Private Storage Bucket & Strict Owner/Admin RLS (business-verification-docs)
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES (
+  'business-verification-docs',
+  'business-verification-docs',
+  false,
+  5242880,
+  ARRAY['application/pdf', 'image/jpeg', 'image/png', 'image/webp']
+)
+ON CONFLICT (id) DO UPDATE
+SET
+  public             = false,
+  file_size_limit    = EXCLUDED.file_size_limit,
+  allowed_mime_types = EXCLUDED.allowed_mime_types;
+
+DROP POLICY IF EXISTS "biz_verif_insert_own_folder" ON storage.objects;
+CREATE POLICY "biz_verif_insert_own_folder"
+  ON storage.objects
+  FOR INSERT
+  TO authenticated
+  WITH CHECK (
+    bucket_id = 'business-verification-docs'
+    AND (storage.foldername(name))[1] = auth.uid()::text
+    AND EXISTS (
+      SELECT 1
+      FROM public.profiles AS p
+      JOIN public.business_profiles AS bp ON bp.id = p.id
+      WHERE p.id = auth.uid()
+        AND p.role = 'business'
+        AND bp.account_status = 'active'
+    )
+  );
+
+DROP POLICY IF EXISTS "biz_verif_select_own_or_admin" ON storage.objects;
+CREATE POLICY "biz_verif_select_own_or_admin"
+  ON storage.objects
+  FOR SELECT
+  TO authenticated
+  USING (
+    bucket_id = 'business-verification-docs'
+    AND (
+      public.is_admin()
+      OR (
+        (storage.foldername(name))[1] = auth.uid()::text
+        AND EXISTS (
+          SELECT 1
+          FROM public.profiles AS p
+          WHERE p.id = auth.uid()
+            AND p.role = 'business'
+        )
+      )
+    )
+  );
 
 -- 3. Authoritative Trust-Tier & Visibility Predicates (Single Source of Truth)
 CREATE OR REPLACE FUNCTION public.is_effective_verified_business(
@@ -260,7 +409,6 @@ BEGIN
     END IF;
 
     IF NEW.is_verified IS DISTINCT FROM OLD.is_verified
-       OR NEW.verification_status IS DISTINCT FROM OLD.verification_status
        OR NEW.verified_at IS DISTINCT FROM OLD.verified_at
        OR NEW.is_partner IS DISTINCT FROM OLD.is_partner
        OR NEW.partner_approved_at IS DISTINCT FROM OLD.partner_approved_at
@@ -272,6 +420,19 @@ BEGIN
        OR NEW.moderation_notes IS DISTINCT FROM OLD.moderation_notes THEN
       RAISE EXCEPTION 'Access Denied: Verification, partnership approval, and suspension fields are administrator-managed.'
         USING ERRCODE = '42501';
+    END IF;
+
+    IF NEW.verification_status IS DISTINCT FROM OLD.verification_status THEN
+      IF NOT (
+        pg_catalog.current_setting('tan.verif_rpc', true) = 'submit'
+        AND NEW.verification_status = 'pending'
+        AND OLD.verification_status IN ('unverified', 'rejected', 'revoked')
+        AND NEW.is_verified = false
+        AND OLD.is_verified = false
+      ) THEN
+        RAISE EXCEPTION 'Access Denied: Verification status transitions require verification submission or administrator review.'
+          USING ERRCODE = '42501';
+      END IF;
     END IF;
 
     IF NEW.partner_status IS DISTINCT FROM OLD.partner_status THEN
@@ -443,6 +604,340 @@ ALTER FUNCTION public.set_business_partnership_visibility(BOOLEAN, BOOLEAN) OWNE
 REVOKE ALL ON FUNCTION public.set_business_partnership_visibility(BOOLEAN, BOOLEAN) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.set_business_partnership_visibility(BOOLEAN, BOOLEAN) TO authenticated;
 
+-- Quick one-click Artist Directory visibility toggle for Business Dashboard
+CREATE OR REPLACE FUNCTION public.set_my_artist_directory_visibility(
+  p_visible BOOLEAN
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_uid          UUID := auth.uid();
+  v_role         TEXT;
+  v_existing     RECORD;
+  v_consented_at TIMESTAMPTZ;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Authentication required.' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT p.role INTO v_role FROM public.profiles AS p WHERE p.id = v_uid;
+  IF v_role IS DISTINCT FROM 'business' THEN
+    RAISE EXCEPTION 'Access Denied: Only Business accounts can update Artist Directory visibility.' USING ERRCODE = '42501';
+  END IF;
+
+  IF p_visible IS NULL THEN
+    RAISE EXCEPTION 'Invalid input: Visibility setting is required.' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT * INTO v_existing
+  FROM public.business_profiles
+  WHERE id = v_uid
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Business profile not found.' USING ERRCODE = 'P0002';
+  END IF;
+
+  IF v_existing.account_status = 'suspended' THEN
+    RAISE EXCEPTION 'Access Denied: Your business account is suspended.' USING ERRCODE = '42501';
+  END IF;
+
+  v_consented_at := CASE
+    WHEN p_visible THEN COALESCE(v_existing.artist_directory_consented_at, pg_catalog.now())
+    ELSE NULL
+  END;
+
+  UPDATE public.business_profiles
+  SET
+    artist_directory_visible      = p_visible,
+    artist_directory_consented_at = v_consented_at,
+    updated_at                    = pg_catalog.now()
+  WHERE id = v_uid;
+
+  RETURN jsonb_build_object(
+    'success', true,
+    'artist_directory_visible', p_visible,
+    'artist_directory_consented_at', v_consented_at
+  );
+END;
+$$;
+
+ALTER FUNCTION public.set_my_artist_directory_visibility(BOOLEAN) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.set_my_artist_directory_visibility(BOOLEAN) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.set_my_artist_directory_visibility(BOOLEAN) TO authenticated;
+
+-- 5B. Business Verification Application Submission & Read RPCs (Owner Business Only)
+DROP FUNCTION IF EXISTS public.get_my_business_verification_applications();
+CREATE OR REPLACE FUNCTION public.get_my_business_verification_applications()
+RETURNS TABLE (
+  id                      UUID,
+  business_id             UUID,
+  legal_business_name     TEXT,
+  business_category       TEXT,
+  registered_city         TEXT,
+  registered_address      TEXT,
+  official_contact_name   TEXT,
+  official_phone          TEXT,
+  official_email          TEXT,
+  registration_type       TEXT,
+  registration_number_ref TEXT,
+  supporting_doc_paths    TEXT[],
+  applicant_notes         TEXT,
+  status                  TEXT,
+  admin_decision_notes    TEXT,
+  reviewed_at             TIMESTAMPTZ,
+  created_at              TIMESTAMPTZ,
+  updated_at              TIMESTAMPTZ
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+STABLE
+AS $$
+DECLARE
+  v_uid  UUID := auth.uid();
+  v_role TEXT;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Authentication required.' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT p.role INTO v_role FROM public.profiles AS p WHERE p.id = v_uid;
+  IF v_role IS DISTINCT FROM 'business' THEN
+    RAISE EXCEPTION 'Access Denied: Only Business accounts can view verification applications.' USING ERRCODE = '42501';
+  END IF;
+
+  RETURN QUERY
+  SELECT
+    a.id,
+    a.business_id,
+    a.legal_business_name,
+    a.business_category,
+    a.registered_city,
+    a.registered_address,
+    a.official_contact_name,
+    a.official_phone,
+    a.official_email,
+    a.registration_type,
+    a.registration_number_ref,
+    a.supporting_doc_paths,
+    a.applicant_notes,
+    a.status,
+    a.admin_decision_notes,
+    a.reviewed_at,
+    a.created_at,
+    a.updated_at
+  FROM public.business_verification_applications AS a
+  WHERE a.business_id = v_uid
+  ORDER BY a.created_at DESC;
+END;
+$$;
+
+ALTER FUNCTION public.get_my_business_verification_applications() OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.get_my_business_verification_applications() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_my_business_verification_applications() TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.submit_business_verification(
+  p_legal_business_name     TEXT,
+  p_business_category       TEXT,
+  p_registered_city         TEXT,
+  p_registered_address      TEXT,
+  p_official_contact_name   TEXT,
+  p_official_phone          TEXT,
+  p_official_email          TEXT,
+  p_registration_type       TEXT,
+  p_registration_number_ref TEXT,
+  p_supporting_doc_paths    TEXT[],
+  p_applicant_notes         TEXT DEFAULT NULL
+)
+RETURNS UUID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_uid          UUID := auth.uid();
+  v_role         TEXT;
+  v_bp           RECORD;
+  v_app_id       UUID;
+  v_legal_name   TEXT := pg_catalog.btrim(COALESCE(p_legal_business_name, ''));
+  v_category     TEXT := pg_catalog.btrim(COALESCE(p_business_category, ''));
+  v_city         TEXT := pg_catalog.btrim(COALESCE(p_registered_city, ''));
+  v_address      TEXT := pg_catalog.btrim(COALESCE(p_registered_address, ''));
+  v_contact_name TEXT := pg_catalog.btrim(COALESCE(p_official_contact_name, ''));
+  v_phone        TEXT := pg_catalog.btrim(COALESCE(p_official_phone, ''));
+  v_email        TEXT := pg_catalog.lower(pg_catalog.btrim(COALESCE(p_official_email, '')));
+  v_reg_type     TEXT := pg_catalog.btrim(COALESCE(p_registration_type, ''));
+  v_reg_ref      TEXT := pg_catalog.btrim(COALESCE(p_registration_number_ref, ''));
+  v_notes        TEXT := NULLIF(pg_catalog.btrim(COALESCE(p_applicant_notes, '')), '');
+  v_clean_docs   TEXT[] := ARRAY[]::TEXT[];
+  v_doc          TEXT;
+  v_doc_regex    TEXT;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Authentication required.' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT p.role INTO v_role FROM public.profiles AS p WHERE p.id = v_uid;
+  IF v_role IS DISTINCT FROM 'business' THEN
+    RAISE EXCEPTION 'Access Denied: Only Business accounts can submit verification applications.' USING ERRCODE = '42501';
+  END IF;
+
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('biz_verif:' || v_uid::text));
+
+  SELECT * INTO v_bp
+  FROM public.business_profiles
+  WHERE id = v_uid
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Business profile not found.' USING ERRCODE = 'P0002';
+  END IF;
+
+  IF v_bp.account_status = 'suspended' THEN
+    RAISE EXCEPTION 'Access Denied: Suspended business accounts cannot apply for verification.' USING ERRCODE = '42501';
+  END IF;
+
+  IF v_bp.is_verified = true OR v_bp.verification_status = 'verified' THEN
+    RAISE EXCEPTION 'Your business account is already Verified.' USING ERRCODE = '22023';
+  END IF;
+
+  IF v_bp.verification_status IN ('pending', 'under_review')
+     OR EXISTS (
+       SELECT 1
+       FROM public.business_verification_applications AS a
+       WHERE a.business_id = v_uid
+         AND a.status IN ('pending', 'under_review')
+     ) THEN
+    RAISE EXCEPTION 'A verification application is already pending or under review.' USING ERRCODE = '22023';
+  END IF;
+
+  IF pg_catalog.char_length(v_legal_name) < 2 OR pg_catalog.char_length(v_legal_name) > 150 THEN
+    RAISE EXCEPTION 'Invalid input: Legal business name must be between 2 and 150 characters.' USING ERRCODE = '22023';
+  END IF;
+
+  IF v_category NOT IN (
+    'restaurant', 'live_music_venue', 'lounge_bar', 'cafe',
+    'hotel_resort', 'event_organizer', 'corporate', 'general_business', 'other'
+  ) THEN
+    RAISE EXCEPTION 'Invalid input: Unsupported business category.' USING ERRCODE = '22023';
+  END IF;
+
+  IF pg_catalog.char_length(v_city) < 2 OR pg_catalog.char_length(v_city) > 100 THEN
+    RAISE EXCEPTION 'Invalid input: Registered city must be between 2 and 100 characters.' USING ERRCODE = '22023';
+  END IF;
+
+  IF pg_catalog.char_length(v_address) < 5 OR pg_catalog.char_length(v_address) > 300 THEN
+    RAISE EXCEPTION 'Invalid input: Registered address must be between 5 and 300 characters.' USING ERRCODE = '22023';
+  END IF;
+
+  IF pg_catalog.char_length(v_contact_name) < 2 OR pg_catalog.char_length(v_contact_name) > 120 THEN
+    RAISE EXCEPTION 'Invalid input: Official contact name must be between 2 and 120 characters.' USING ERRCODE = '22023';
+  END IF;
+
+  IF pg_catalog.char_length(v_phone) < 7 OR pg_catalog.char_length(v_phone) > 25
+     OR pg_catalog.char_length(pg_catalog.regexp_replace(v_phone, '[^0-9]', '', 'g')) < 7 THEN
+    RAISE EXCEPTION 'Invalid input: Provide a valid official contact phone number.' USING ERRCODE = '22023';
+  END IF;
+
+  IF pg_catalog.char_length(v_email) < 5 OR pg_catalog.char_length(v_email) > 180
+     OR v_email !~ '^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$' THEN
+    RAISE EXCEPTION 'Invalid input: Provide a valid official business email address.' USING ERRCODE = '22023';
+  END IF;
+
+  IF v_reg_type NOT IN (
+    'gst', 'fssai', 'shop_act', 'msme_udyam', 'company_cin', 'trade_license', 'pan', 'other'
+  ) THEN
+    RAISE EXCEPTION 'Invalid input: Unsupported business registration type.' USING ERRCODE = '22023';
+  END IF;
+
+  IF pg_catalog.char_length(v_reg_ref) < 3 OR pg_catalog.char_length(v_reg_ref) > 100 THEN
+    RAISE EXCEPTION 'Invalid input: Registration reference must be between 3 and 100 characters.' USING ERRCODE = '22023';
+  END IF;
+
+  IF v_notes IS NOT NULL AND pg_catalog.char_length(v_notes) > 1000 THEN
+    RAISE EXCEPTION 'Invalid input: Additional notes cannot exceed 1000 characters.' USING ERRCODE = '22023';
+  END IF;
+
+  IF p_supporting_doc_paths IS NULL
+     OR pg_catalog.cardinality(p_supporting_doc_paths) < 1
+     OR pg_catalog.cardinality(p_supporting_doc_paths) > 5 THEN
+    RAISE EXCEPTION 'Invalid input: Upload between 1 and 5 supporting verification documents.' USING ERRCODE = '22023';
+  END IF;
+
+  -- Strict path ownership + extension validation; storage.objects is enforced at upload/download time.
+  v_doc_regex := '^' || v_uid::text || '/[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.(pdf|PDF|jpg|JPG|jpeg|JPEG|png|PNG|webp|WEBP)$';
+  FOREACH v_doc IN ARRAY p_supporting_doc_paths LOOP
+    IF v_doc IS NULL
+       OR v_doc ~ '\s'
+       OR v_doc LIKE '%..%'
+       OR v_doc LIKE '%://%'
+       OR v_doc LIKE '%\\%'
+       OR v_doc !~ v_doc_regex THEN
+      RAISE EXCEPTION 'Access Denied: Invalid or unauthorized supporting document storage path.' USING ERRCODE = '42501';
+    END IF;
+
+    IF v_doc = ANY(v_clean_docs) THEN
+      RAISE EXCEPTION 'Invalid input: Duplicate supporting document path detected.' USING ERRCODE = '22023';
+    END IF;
+
+    v_clean_docs := pg_catalog.array_append(v_clean_docs, v_doc);
+  END LOOP;
+
+  PERFORM pg_catalog.set_config('tan.verif_rpc', 'submit', true);
+
+  UPDATE public.business_profiles
+  SET
+    verification_status = 'pending',
+    is_verified         = false,
+    verified_at         = NULL,
+    updated_at          = pg_catalog.now()
+  WHERE id = v_uid;
+
+  PERFORM pg_catalog.set_config('tan.verif_rpc', '', true);
+
+  INSERT INTO public.business_verification_applications (
+    business_id,
+    legal_business_name,
+    business_category,
+    registered_city,
+    registered_address,
+    official_contact_name,
+    official_phone,
+    official_email,
+    registration_type,
+    registration_number_ref,
+    supporting_doc_paths,
+    applicant_notes,
+    status
+  ) VALUES (
+    v_uid,
+    v_legal_name,
+    v_category,
+    v_city,
+    v_address,
+    v_contact_name,
+    v_phone,
+    v_email,
+    v_reg_type,
+    v_reg_ref,
+    v_clean_docs,
+    v_notes,
+    'pending'
+  )
+  RETURNING id INTO v_app_id;
+
+  RETURN v_app_id;
+END;
+$$;
+
+ALTER FUNCTION public.submit_business_verification(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT[], TEXT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.submit_business_verification(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT[], TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.submit_business_verification(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT[], TEXT) TO authenticated;
+
 -- 6. Owner-Only Admin Business & Partnership Management RPCs
 
 DROP FUNCTION IF EXISTS public.admin_get_businesses_for_moderation();
@@ -541,7 +1036,11 @@ BEGIN
     ON pr.id = bp.id
    AND pr.role = 'business'
   ORDER BY
-    CASE WHEN bp.partner_status = 'requested' THEN 0 ELSE 1 END,
+    CASE
+      WHEN bp.verification_status IN ('pending', 'under_review') THEN 0
+      WHEN bp.partner_status = 'requested' THEN 1
+      ELSE 2
+    END,
     bp.updated_at DESC,
     bp.business_name ASC;
 END;
@@ -550,6 +1049,90 @@ $$;
 ALTER FUNCTION public.admin_get_businesses_for_moderation() OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.admin_get_businesses_for_moderation() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.admin_get_businesses_for_moderation() TO authenticated;
+
+DROP FUNCTION IF EXISTS public.admin_get_business_verification_applications();
+CREATE OR REPLACE FUNCTION public.admin_get_business_verification_applications()
+RETURNS TABLE (
+  id                          UUID,
+  business_id                 UUID,
+  business_name               TEXT,
+  business_slug               TEXT,
+  account_status              TEXT,
+  current_verification_status TEXT,
+  current_is_verified         BOOLEAN,
+  legal_business_name         TEXT,
+  business_category           TEXT,
+  registered_city             TEXT,
+  registered_address          TEXT,
+  official_contact_name       TEXT,
+  official_phone              TEXT,
+  official_email              TEXT,
+  registration_type           TEXT,
+  registration_number_ref     TEXT,
+  supporting_doc_paths        TEXT[],
+  applicant_notes             TEXT,
+  status                      TEXT,
+  admin_decision_notes        TEXT,
+  reviewed_at                 TIMESTAMPTZ,
+  created_at                  TIMESTAMPTZ,
+  updated_at                  TIMESTAMPTZ
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+STABLE
+AS $$
+BEGIN
+  IF NOT COALESCE(public.is_admin(), false) THEN
+    RAISE EXCEPTION 'Access Denied: Owner administrator privileges required.' USING ERRCODE = '42501';
+  END IF;
+
+  RETURN QUERY
+  SELECT
+    a.id,
+    a.business_id,
+    bp.business_name,
+    bp.slug AS business_slug,
+    bp.account_status,
+    bp.verification_status AS current_verification_status,
+    public.is_effective_verified_business(bp.is_verified, bp.verification_status, bp.account_status) AS current_is_verified,
+    a.legal_business_name,
+    a.business_category,
+    a.registered_city,
+    a.registered_address,
+    a.official_contact_name,
+    a.official_phone,
+    a.official_email,
+    a.registration_type,
+    a.registration_number_ref,
+    a.supporting_doc_paths,
+    a.applicant_notes,
+    a.status,
+    a.admin_decision_notes,
+    a.reviewed_at,
+    a.created_at,
+    a.updated_at
+  FROM public.business_verification_applications AS a
+  JOIN public.business_profiles AS bp ON bp.id = a.business_id
+  JOIN public.profiles AS pr
+    ON pr.id = bp.id
+   AND pr.role = 'business'
+  ORDER BY
+    CASE a.status
+      WHEN 'pending' THEN 0
+      WHEN 'under_review' THEN 1
+      WHEN 'approved' THEN 2
+      WHEN 'rejected' THEN 3
+      WHEN 'revoked' THEN 4
+      ELSE 5
+    END,
+    a.created_at DESC;
+END;
+$$;
+
+ALTER FUNCTION public.admin_get_business_verification_applications() OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.admin_get_business_verification_applications() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_get_business_verification_applications() TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.admin_moderate_business(
   p_business_id UUID,
@@ -639,6 +1222,47 @@ BEGIN
     IF v_reason IS NOT NULL THEN
       v_new_mod_notes := v_reason;
     END IF;
+
+  ELSIF p_action = 'review_business_verification' THEN
+    IF v_bp.account_status <> 'active' THEN
+      RAISE EXCEPTION 'Action Denied: Suspended business accounts cannot be reviewed for verification.' USING ERRCODE = '22023';
+    END IF;
+    IF v_bp.is_verified = true OR v_bp.verification_status = 'verified' THEN
+      RAISE EXCEPTION 'Action Denied: Business account is already Verified.' USING ERRCODE = '22023';
+    END IF;
+    IF v_bp.verification_status IS DISTINCT FROM 'pending'
+       OR NOT EXISTS (
+         SELECT 1
+         FROM public.business_verification_applications AS a
+         WHERE a.business_id = p_business_id
+           AND a.status = 'pending'
+       ) THEN
+      RAISE EXCEPTION 'Action Denied: Only Pending verification applications can be marked Under Review.' USING ERRCODE = '22023';
+    END IF;
+    v_new_is_verified := false;
+    v_new_ver_status  := 'under_review';
+    v_new_verified_at := NULL;
+    IF v_reason IS NOT NULL THEN
+      v_new_mod_notes := v_reason;
+    END IF;
+
+  ELSIF p_action = 'reject_business_verification' THEN
+    IF v_reason IS NULL OR pg_catalog.char_length(v_reason) < 5 THEN
+      RAISE EXCEPTION 'A specific reason (at least 5 characters) is mandatory when rejecting a verification application.'
+        USING ERRCODE = '23514';
+    END IF;
+    IF v_bp.is_verified = true OR v_bp.verification_status = 'verified' THEN
+      RAISE EXCEPTION 'Action Denied: Verified businesses must use Revoke Verification rather than Reject Verification.'
+        USING ERRCODE = '22023';
+    END IF;
+    IF v_bp.verification_status NOT IN ('pending', 'under_review') THEN
+      RAISE EXCEPTION 'Action Denied: Only Pending or Under Review verification applications can be rejected.'
+        USING ERRCODE = '22023';
+    END IF;
+    v_new_is_verified := false;
+    v_new_ver_status  := 'rejected';
+    v_new_verified_at := NULL;
+    v_new_mod_notes   := v_reason;
 
   ELSIF p_action = 'unverify_business' THEN
     IF v_reason IS NULL OR pg_catalog.char_length(v_reason) < 5 THEN
@@ -753,6 +1377,44 @@ BEGIN
     updated_at              = pg_catalog.now()
   WHERE id = p_business_id;
 
+  IF p_action = 'review_business_verification' THEN
+    UPDATE public.business_verification_applications
+    SET
+      status               = 'under_review',
+      admin_reviewer_id    = v_admin_id,
+      admin_decision_notes = COALESCE(v_reason, admin_decision_notes),
+      reviewed_at          = pg_catalog.now()
+    WHERE business_id = p_business_id
+      AND status = 'pending';
+  ELSIF p_action = 'verify_business' THEN
+    UPDATE public.business_verification_applications
+    SET
+      status               = 'approved',
+      admin_reviewer_id    = v_admin_id,
+      admin_decision_notes = v_reason,
+      reviewed_at          = pg_catalog.now()
+    WHERE business_id = p_business_id
+      AND status IN ('pending', 'under_review');
+  ELSIF p_action = 'reject_business_verification' THEN
+    UPDATE public.business_verification_applications
+    SET
+      status               = 'rejected',
+      admin_reviewer_id    = v_admin_id,
+      admin_decision_notes = v_reason,
+      reviewed_at          = pg_catalog.now()
+    WHERE business_id = p_business_id
+      AND status IN ('pending', 'under_review');
+  ELSIF p_action = 'unverify_business' THEN
+    UPDATE public.business_verification_applications
+    SET
+      status               = 'revoked',
+      admin_reviewer_id    = v_admin_id,
+      admin_decision_notes = v_reason,
+      reviewed_at          = pg_catalog.now()
+    WHERE business_id = p_business_id
+      AND status IN ('approved', 'pending', 'under_review');
+  END IF;
+
   INSERT INTO public.admin_business_audit_logs (
     admin_id,
     admin_email,
@@ -826,6 +1488,7 @@ RETURNS TABLE (
   is_verified                        BOOLEAN,
   verification_status                TEXT,
   verified_at                        TIMESTAMPTZ,
+  verification_decision_reason       TEXT,
   is_partner                         BOOLEAN,
   partner_status                     TEXT,
   partner_requested_at               TIMESTAMPTZ,
@@ -877,6 +1540,10 @@ BEGIN
     public.is_effective_verified_business(bp.is_verified, bp.verification_status, bp.account_status) AS is_verified,
     bp.verification_status,
     bp.verified_at,
+    CASE
+      WHEN bp.verification_status IN ('rejected', 'revoked') THEN bp.moderation_notes
+      ELSE NULL
+    END AS verification_decision_reason,
     (
       public.is_effective_verified_business(bp.is_verified, bp.verification_status, bp.account_status)
       AND COALESCE(bp.is_partner, false) = true

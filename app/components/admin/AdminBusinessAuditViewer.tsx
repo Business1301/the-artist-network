@@ -21,6 +21,14 @@ const ACTION_BADGE: Record<
     label: "Verify Biz",
     cls: "bg-emerald-50 text-emerald-700 border-emerald-200",
   },
+  review_business_verification: {
+    label: "Under Review",
+    cls: "bg-indigo-50 text-indigo-800 border-indigo-200",
+  },
+  reject_business_verification: {
+    label: "Reject Verif",
+    cls: "bg-rose-50 text-rose-700 border-rose-200",
+  },
   unverify_business: {
     label: "Unverify Biz",
     cls: "bg-gray-100 text-gray-700 border-gray-200",

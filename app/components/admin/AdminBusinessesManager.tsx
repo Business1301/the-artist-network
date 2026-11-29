@@ -3,39 +3,57 @@
 import { useState, useMemo } from "react";
 import {
   BUSINESS_CATEGORY_LABELS,
+  BUSINESS_REGISTRATION_TYPE_LABELS,
+  BUSINESS_VERIFICATION_STATUS_META,
   PARTNERSHIP_DISCLAIMER,
+  type AdminBusinessAuditRecord,
   type AdminBusinessModerationAction,
   type AdminBusinessModerationItem,
+  type AdminBusinessVerificationApplication,
+  type BusinessRegistrationType,
+  type BusinessVerificationStatus,
 } from "@/lib/gigs/types";
 import {
+  adminGetVerificationDocSignedUrlAction,
   adminModerateBusinessAction,
+  getAdminBusinessAuditLogsAction,
   getAdminBusinessesAction,
+  getAdminBusinessVerificationApplicationsAction,
 } from "@/app/actions/adminBusiness";
 import BusinessTrustBadges from "@/app/components/business/BusinessTrustBadges";
+import AdminBusinessAuditViewer from "@/app/components/admin/AdminBusinessAuditViewer";
 
 interface AdminBusinessesManagerProps {
   initialBusinesses: AdminBusinessModerationItem[];
+  initialVerificationApps: AdminBusinessVerificationApplication[];
+  initialAuditLogs: AdminBusinessAuditRecord[];
+  initialAuditTotal: number;
   initialFilter?: string;
 }
 
 type BusinessFilter =
   | "all"
+  | "verification"
   | "requests"
   | "partners"
   | "verified"
   | "unverified"
-  | "suspended";
+  | "suspended"
+  | "audit";
 
 const VALID_FILTERS: BusinessFilter[] = [
   "all",
+  "verification",
   "requests",
   "partners",
   "verified",
   "unverified",
   "suspended",
+  "audit",
 ];
 
 const REQUIRES_REASON: AdminBusinessModerationAction[] = [
+  "reject_business_verification",
   "unverify_business",
   "suspend_business",
   "reject_partnership",
@@ -43,7 +61,9 @@ const REQUIRES_REASON: AdminBusinessModerationAction[] = [
 ];
 
 const ACTION_TITLES: Record<AdminBusinessModerationAction, string> = {
-  verify_business: "Verify Business Registration",
+  verify_business: "Approve Business Verification",
+  review_business_verification: "Mark Verification Under Review",
+  reject_business_verification: "Reject Business Verification Application",
   unverify_business: "Revoke Business Verification",
   suspend_business: "Suspend Business Account",
   reinstate_business: "Reinstate Business Account",
@@ -52,12 +72,80 @@ const ACTION_TITLES: Record<AdminBusinessModerationAction, string> = {
   revoke_partnership: "Revoke Official Partnership",
 };
 
+function fileNameFromPath(path: string): string {
+  const parts = path.split("/");
+  return parts[parts.length - 1] || path;
+}
+
+function appStatusBadge(status: string): string {
+  switch (status) {
+    case "approved":
+      return "bg-emerald-100 text-emerald-800 border-emerald-200";
+    case "pending":
+      return "bg-amber-100 text-amber-900 border-amber-300";
+    case "under_review":
+      return "bg-indigo-100 text-indigo-800 border-indigo-300";
+    case "rejected":
+    case "revoked":
+      return "bg-rose-100 text-rose-800 border-rose-200";
+    default:
+      return "bg-gray-100 text-gray-700 border-gray-200";
+  }
+}
+
+function appStatusLabel(status: string): string {
+  switch (status) {
+    case "pending":
+      return "Pending";
+    case "under_review":
+      return "Under Review";
+    case "approved":
+      return "Verified";
+    case "rejected":
+      return "Rejected";
+    case "revoked":
+      return "Revoked";
+    case "superseded":
+      return "Superseded";
+    default:
+      return status;
+  }
+}
+
+function formatIstTimestamp(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return (
+    d.toLocaleString("en-IN", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: true,
+      timeZone: "Asia/Kolkata",
+    }) + " IST"
+  );
+}
+
 export default function AdminBusinessesManager({
   initialBusinesses,
+  initialVerificationApps,
+  initialAuditLogs,
+  initialAuditTotal,
   initialFilter,
 }: AdminBusinessesManagerProps) {
   const [businesses, setBusinesses] =
     useState<AdminBusinessModerationItem[]>(initialBusinesses);
+  const [verificationApps, setVerificationApps] = useState<
+    AdminBusinessVerificationApplication[]
+  >(initialVerificationApps);
+  const [auditLogs, setAuditLogs] =
+    useState<AdminBusinessAuditRecord[]>(initialAuditLogs);
+  const [auditTotal, setAuditTotal] = useState<number>(initialAuditTotal);
+  const [auditRefreshKey, setAuditRefreshKey] = useState<number>(0);
+
   const [filter, setFilter] = useState<BusinessFilter>(
     initialFilter && VALID_FILTERS.includes(initialFilter as BusinessFilter)
       ? (initialFilter as BusinessFilter)
@@ -65,6 +153,7 @@ export default function AdminBusinessesManager({
   );
   const [search, setSearch] = useState("");
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [loadingDocKey, setLoadingDocKey] = useState<string | null>(null);
 
   const [pendingModal, setPendingModal] = useState<{
     business: AdminBusinessModerationItem;
@@ -77,9 +166,31 @@ export default function AdminBusinessesManager({
     text: string;
   } | null>(null);
 
+  const businessById = useMemo(() => {
+    const m = new Map<string, AdminBusinessModerationItem>();
+    for (const b of businesses) {
+      m.set(b.id, b);
+    }
+    return m;
+  }, [businesses]);
+
+  const latestAppByBusinessId = useMemo(() => {
+    const m = new Map<string, AdminBusinessVerificationApplication>();
+    for (const app of verificationApps) {
+      if (!m.has(app.business_id)) {
+        m.set(app.business_id, app);
+      }
+    }
+    return m;
+  }, [verificationApps]);
+
   const counts = useMemo(
     () => ({
       all: businesses.length,
+      verificationQueue: verificationApps.filter(
+        (a) => a.status === "pending" || a.status === "under_review"
+      ).length,
+      verificationTotal: verificationApps.length,
       requests: businesses.filter((b) => b.partner_status === "requested")
         .length,
       partners: businesses.filter(
@@ -92,7 +203,7 @@ export default function AdminBusinessesManager({
       suspended: businesses.filter((b) => b.account_status === "suspended")
         .length,
     }),
-    [businesses]
+    [businesses, verificationApps]
   );
 
   const filtered = useMemo(() => {
@@ -124,13 +235,52 @@ export default function AdminBusinessesManager({
     });
   }, [businesses, filter, search]);
 
+  const filteredApps = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return verificationApps;
+    return verificationApps.filter((a) => {
+      const hay = `${a.business_name} ${a.legal_business_name} ${a.registered_city} ${a.registration_number_ref} ${a.official_contact_name} ${a.official_email}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [verificationApps, search]);
+
   async function refreshList() {
     setIsRefreshing(true);
     try {
-      const latest = await getAdminBusinessesAction();
-      setBusinesses(latest);
+      const [latestBusinesses, latestApps, latestAudit] = await Promise.all([
+        getAdminBusinessesAction(),
+        getAdminBusinessVerificationApplicationsAction(),
+        getAdminBusinessAuditLogsAction(1, 50),
+      ]);
+      setBusinesses(latestBusinesses);
+      setVerificationApps(latestApps);
+      setAuditLogs(latestAudit.logs);
+      setAuditTotal(latestAudit.totalCount);
+      setAuditRefreshKey((k) => k + 1);
     } finally {
       setIsRefreshing(false);
+    }
+  }
+
+  async function handleOpenAdminDoc(applicationId: string, docPath: string) {
+    const key = `${applicationId}:${docPath}`;
+    setLoadingDocKey(key);
+    setBanner(null);
+    try {
+      const res = await adminGetVerificationDocSignedUrlAction({
+        applicationId,
+        docPath,
+      });
+      if (!res.success || !res.signedUrl) {
+        setBanner({
+          type: "error",
+          text: res.message || "Unable to open temporary signed document link.",
+        });
+        return;
+      }
+      window.open(res.signedUrl, "_blank", "noopener,noreferrer");
+    } finally {
+      setLoadingDocKey(null);
     }
   }
 
@@ -141,6 +291,56 @@ export default function AdminBusinessesManager({
     setPendingModal({ business, action });
     setReason("");
     setBanner(null);
+  }
+
+  function openModalForApp(
+    app: AdminBusinessVerificationApplication,
+    action: AdminBusinessModerationAction
+  ) {
+    const targetBiz = businessById.get(app.business_id);
+    if (targetBiz) {
+      openActionModal(targetBiz, action);
+      return;
+    }
+    openActionModal(
+      {
+        id: app.business_id,
+        slug: app.business_slug,
+        business_name: app.business_name,
+        contact_name: app.official_contact_name,
+        business_category: app.business_category,
+        city: app.registered_city,
+        state: null,
+        public_locality: null,
+        description: null,
+        website_url: null,
+        instagram_url: null,
+        account_status: app.account_status,
+        is_verified: app.current_is_verified,
+        verification_status: app.current_verification_status,
+        verified_at: null,
+        is_partner: false,
+        partner_status: "none",
+        partner_requested_at: null,
+        partner_request_note: null,
+        partner_opt_in: false,
+        partner_opt_in_at: null,
+        partner_public_directory_opt_in: false,
+        partner_public_directory_opt_in_at: null,
+        partner_approved_at: null,
+        partner_revoked_at: null,
+        partner_decision_reason: null,
+        partner_reviewed_at: null,
+        artist_directory_visible: false,
+        moderation_notes: null,
+        effective_verified: app.current_is_verified,
+        effective_partner: false,
+        open_gig_count: 0,
+        created_at: app.created_at,
+        updated_at: app.updated_at,
+      },
+      action
+    );
   }
 
   async function confirmModeration(e: React.FormEvent) {
@@ -236,6 +436,10 @@ export default function AdminBusinessesManager({
             [
               { id: "all", label: `All (${counts.all})` },
               {
+                id: "verification",
+                label: `Verification Queue (${counts.verificationQueue}${counts.verificationTotal > counts.verificationQueue ? ` / ${counts.verificationTotal}` : ""})`,
+              },
+              {
                 id: "requests",
                 label: `Partnership Requests (${counts.requests})`,
               },
@@ -243,6 +447,7 @@ export default function AdminBusinessesManager({
               { id: "verified", label: `Verified (${counts.verified})` },
               { id: "unverified", label: `Unverified (${counts.unverified})` },
               { id: "suspended", label: `Suspended (${counts.suspended})` },
+              { id: "audit", label: `Audit History (${auditTotal})` },
             ] as const
           ).map((tab) => (
             <button
@@ -252,9 +457,11 @@ export default function AdminBusinessesManager({
               className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition-colors cursor-pointer ${
                 filter === tab.id
                   ? "bg-purple-600 text-white border-purple-600 shadow-2xs"
-                  : tab.id === "requests" && counts.requests > 0
-                    ? "bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100"
-                    : "bg-white text-gray-600 border-gray-200 hover:border-purple-300"
+                  : tab.id === "verification" && counts.verificationQueue > 0
+                    ? "bg-indigo-50 text-indigo-900 border-indigo-300 hover:bg-indigo-100"
+                    : tab.id === "requests" && counts.requests > 0
+                      ? "bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100"
+                      : "bg-white text-gray-600 border-gray-200 hover:border-purple-300"
               }`}
             >
               {tab.label}
@@ -262,18 +469,217 @@ export default function AdminBusinessesManager({
           ))}
         </div>
 
-        <input
-          type="text"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Filter by business name, city, slug, or contact name…"
-          aria-label="Filter registered businesses"
-          className="w-full px-4 py-2.5 rounded-xl border border-gray-200 bg-gray-50 text-xs sm:text-sm outline-none focus:ring-2 focus:ring-purple-500"
-        />
+        {filter !== "audit" && (
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={
+              filter === "verification"
+                ? "Filter verification applications by business, legal entity, registration no., city, or email…"
+                : "Filter by business name, city, slug, or contact name…"
+            }
+            aria-label="Filter registered businesses"
+            className="w-full px-4 py-2.5 rounded-xl border border-gray-200 bg-gray-50 text-xs sm:text-sm outline-none focus:ring-2 focus:ring-purple-500"
+          />
+        )}
       </div>
 
-      {/* Business List */}
-      {filtered.length === 0 ? (
+      {/* Audit History Tab */}
+      {filter === "audit" ? (
+        <AdminBusinessAuditViewer
+          key={auditRefreshKey}
+          initialLogs={auditLogs}
+          initialTotal={auditTotal}
+          pageSize={50}
+        />
+      ) : filter === "verification" ? (
+        filteredApps.length === 0 ? (
+          <div className="bg-white border border-gray-200 rounded-2xl p-10 text-center text-xs text-gray-500">
+            No Business verification applications submitted yet.
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {filteredApps.map((app) => {
+              const isOpen =
+                app.status === "pending" || app.status === "under_review";
+              const isSuspended = app.account_status === "suspended";
+              return (
+                <article
+                  key={app.id}
+                  className={`bg-white border rounded-2xl p-5 sm:p-6 shadow-xs space-y-4 ${
+                    isOpen ? "border-indigo-200" : "border-gray-200"
+                  }`}
+                >
+                  <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="text-base sm:text-lg font-extrabold text-gray-900">
+                          {app.business_name}
+                        </h2>
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${appStatusBadge(
+                            app.status
+                          )}`}
+                        >
+                          {appStatusLabel(app.status)}
+                        </span>
+                        <span className="text-[11px] text-gray-500">
+                          Account verification:{" "}
+                          <strong>
+                            {BUSINESS_VERIFICATION_STATUS_META[
+                              (app.current_verification_status as BusinessVerificationStatus) ||
+                                "unverified"
+                            ]?.label || app.current_verification_status}
+                          </strong>
+                        </span>
+                        {isSuspended && (
+                          <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200">
+                            Suspended
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-2 text-xs pt-1">
+                        <div>
+                          <span className="text-gray-400">Legal Entity:</span>{" "}
+                          <strong className="text-gray-900">
+                            {app.legal_business_name}
+                          </strong>
+                        </div>
+                        <div>
+                          <span className="text-gray-400">Category:</span>{" "}
+                          <span className="text-gray-800 font-medium">
+                            {BUSINESS_CATEGORY_LABELS[app.business_category] ??
+                              app.business_category}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-gray-400">Registration:</span>{" "}
+                          <strong className="text-gray-900">
+                            {BUSINESS_REGISTRATION_TYPE_LABELS[
+                              app.registration_type as BusinessRegistrationType
+                            ] ?? app.registration_type}{" "}
+                            · {app.registration_number_ref}
+                          </strong>
+                        </div>
+                        <div>
+                          <span className="text-gray-400">Location:</span>{" "}
+                          <span className="text-gray-800">
+                            {app.registered_city} — {app.registered_address}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-gray-400">Authorized Contact:</span>{" "}
+                          <span className="text-gray-800">
+                            {app.official_contact_name} ({app.official_phone})
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-gray-400">Official Email:</span>{" "}
+                          <span className="text-gray-800">{app.official_email}</span>
+                        </div>
+                      </div>
+
+                      <div className="text-[11px] text-gray-500 flex flex-wrap gap-4">
+                        <span>Submitted: {formatIstTimestamp(app.created_at)}</span>
+                        {app.reviewed_at && (
+                          <span>Reviewed: {formatIstTimestamp(app.reviewed_at)}</span>
+                        )}
+                      </div>
+
+                      {/* Supporting Documents (60s signed links) */}
+                      <div className="pt-2">
+                        <span className="text-[11px] font-bold text-gray-700 block mb-1.5">
+                          Private Verification Documents ({app.supporting_doc_paths.length})
+                        </span>
+                        <div className="flex flex-wrap gap-2">
+                          {app.supporting_doc_paths.map((docPath) => {
+                            const key = `${app.id}:${docPath}`;
+                            return (
+                              <button
+                                key={docPath}
+                                type="button"
+                                disabled={loadingDocKey === key}
+                                onClick={() => handleOpenAdminDoc(app.id, docPath)}
+                                className="px-3 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                              >
+                                {loadingDocKey === key
+                                  ? "Generating 60s link…"
+                                  : `Open ${fileNameFromPath(docPath)} (60s)`}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {app.applicant_notes && (
+                        <div className="p-3 rounded-xl bg-gray-50 border border-gray-200 text-xs text-gray-700">
+                          <strong className="block text-[10px] uppercase tracking-wider text-gray-500 mb-0.5">
+                            Applicant Notes
+                          </strong>
+                          <p className="whitespace-pre-line">{app.applicant_notes}</p>
+                        </div>
+                      )}
+                      {app.admin_decision_notes && (
+                        <div className="p-3 rounded-xl bg-rose-50/60 border border-rose-200 text-xs text-gray-800">
+                          <strong className="block text-[10px] uppercase tracking-wider text-rose-700 mb-0.5">
+                            Recorded Owner Review Decision Note
+                          </strong>
+                          <p className="whitespace-pre-line">{app.admin_decision_notes}</p>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {app.status === "pending" && !isSuspended && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openModalForApp(app, "review_business_verification")
+                          }
+                          className="px-3.5 py-2 rounded-xl border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-bold cursor-pointer transition-colors"
+                        >
+                          Mark Under Review
+                        </button>
+                      )}
+                      {isOpen && !isSuspended && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => openModalForApp(app, "verify_business")}
+                            className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer transition-colors"
+                          >
+                            ✓ Approve Verification
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openModalForApp(app, "reject_business_verification")
+                            }
+                            className="px-3.5 py-2 rounded-xl border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-800 text-xs font-bold cursor-pointer transition-colors"
+                          >
+                            Reject Application
+                          </button>
+                        </>
+                      )}
+                      {app.current_is_verified && (
+                        <button
+                          type="button"
+                          onClick={() => openModalForApp(app, "unverify_business")}
+                          className="px-3.5 py-2 rounded-xl border border-gray-300 hover:bg-gray-50 text-gray-700 text-xs font-semibold cursor-pointer transition-colors"
+                        >
+                          Revoke Verification
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )
+      ) : filtered.length === 0 ? (
         <div className="bg-white border border-gray-200 rounded-2xl p-10 text-center text-xs text-gray-500">
           No Business accounts match this filter.
         </div>
@@ -287,6 +693,12 @@ export default function AdminBusinessesManager({
             const isPartnerApproved =
               biz.is_partner && biz.partner_status === "approved";
             const isSuspended = biz.account_status === "suspended";
+            const latestApp = latestAppByBusinessId.get(biz.id);
+            const verifMeta =
+              BUSINESS_VERIFICATION_STATUS_META[
+                (biz.verification_status as BusinessVerificationStatus) ||
+                  "unverified"
+              ];
 
             return (
               <article
@@ -304,6 +716,15 @@ export default function AdminBusinessesManager({
                         isPartner={biz.effective_partner}
                         showRegisteredFallback
                       />
+                      <span
+                        className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${appStatusBadge(
+                          biz.verification_status === "verified"
+                            ? "approved"
+                            : biz.verification_status
+                        )}`}
+                      >
+                        Verif: {verifMeta?.label || biz.verification_status}
+                      </span>
                       {isPartnerApproved && !biz.effective_partner && (
                         <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
                           Partner Approved · Badge Opted Out / Suspended
@@ -378,6 +799,19 @@ export default function AdminBusinessesManager({
                   {/* Admin Controls */}
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
                     {/* Verification */}
+                    {biz.verification_status === "pending" &&
+                      latestApp?.status === "pending" &&
+                      !isSuspended && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openActionModal(biz, "review_business_verification")
+                          }
+                          className="px-3.5 py-2 rounded-xl border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-bold cursor-pointer transition-colors"
+                        >
+                          Mark Under Review
+                        </button>
+                      )}
                     {!isVerified && !isSuspended && (
                       <button
                         type="button"
@@ -387,6 +821,20 @@ export default function AdminBusinessesManager({
                         ✓ Verify Business
                       </button>
                     )}
+                    {!isVerified &&
+                      !isSuspended &&
+                      (biz.verification_status === "pending" ||
+                        biz.verification_status === "under_review") && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openActionModal(biz, "reject_business_verification")
+                          }
+                          className="px-3.5 py-2 rounded-xl border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-800 text-xs font-bold cursor-pointer transition-colors"
+                        >
+                          Reject Verification
+                        </button>
+                      )}
                     {isVerified && (
                       <button
                         type="button"
@@ -465,6 +913,52 @@ export default function AdminBusinessesManager({
                     )}
                   </div>
                 </div>
+
+                {/* Latest Submitted Verification Application & Private Signed Docs */}
+                {latestApp && (
+                  <div className="p-3.5 rounded-xl bg-indigo-50/50 border border-indigo-200/80 text-xs space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-indigo-950">
+                        Latest Verification Application:{" "}
+                        {latestApp.legal_business_name} ·{" "}
+                        {BUSINESS_REGISTRATION_TYPE_LABELS[
+                          latestApp.registration_type as BusinessRegistrationType
+                        ] ?? latestApp.registration_type}{" "}
+                        ({latestApp.registration_number_ref})
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${appStatusBadge(
+                          latestApp.status
+                        )}`}
+                      >
+                        {appStatusLabel(latestApp.status)}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-gray-600">
+                      {latestApp.registered_city} — {latestApp.registered_address} ·{" "}
+                      {latestApp.official_contact_name} ({latestApp.official_phone} ·{" "}
+                      {latestApp.official_email})
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {latestApp.supporting_doc_paths.map((docPath) => {
+                        const key = `${latestApp.id}:${docPath}`;
+                        return (
+                          <button
+                            key={docPath}
+                            type="button"
+                            disabled={loadingDocKey === key}
+                            onClick={() => handleOpenAdminDoc(latestApp.id, docPath)}
+                            className="px-2.5 py-1 rounded-md border border-indigo-200 bg-white hover:bg-indigo-50 text-indigo-800 font-semibold cursor-pointer disabled:opacity-50"
+                          >
+                            {loadingDocKey === key
+                              ? "Signing…"
+                              : `Open ${fileNameFromPath(docPath)} (60s)`}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 {/* Request Note & Recorded Reasons */}
                 {(biz.partner_request_note ||

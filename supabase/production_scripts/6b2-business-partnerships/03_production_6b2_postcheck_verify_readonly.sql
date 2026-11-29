@@ -22,7 +22,7 @@ SELECT '1_rls_enabled',
 FROM pg_catalog.pg_class c
 JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
 WHERE n.nspname = 'public'
-  AND c.relname IN ('business_profiles', 'admin_business_audit_logs', 'business_gigs')
+  AND c.relname IN ('business_profiles', 'business_verification_applications', 'admin_business_audit_logs', 'business_gigs')
 
 UNION ALL
 
@@ -31,7 +31,7 @@ SELECT '2_table_grants',
        pg_catalog.string_agg(privilege_type::text, ', ' ORDER BY privilege_type::text)
 FROM information_schema.role_table_grants
 WHERE table_schema = 'public'
-  AND table_name IN ('business_profiles', 'admin_business_audit_logs', 'business_gigs')
+  AND table_name IN ('business_profiles', 'business_verification_applications', 'admin_business_audit_logs', 'business_gigs')
   AND grantee IN ('PUBLIC', 'anon', 'authenticated')
 GROUP BY table_name, grantee
 
@@ -74,7 +74,11 @@ WHERE pronamespace = 'public'::regnamespace
     'enforce_business_profile_protection',
     'request_business_partnership',
     'set_business_partnership_visibility',
+    'set_my_artist_directory_visibility',
+    'get_my_business_verification_applications',
+    'submit_business_verification',
     'admin_get_businesses_for_moderation',
+    'admin_get_business_verification_applications',
     'admin_moderate_business',
     'get_my_business_profile',
     'get_artist_business_directory',
@@ -99,7 +103,11 @@ WHERE p.pronamespace = 'public'::regnamespace
     'enforce_business_profile_protection',
     'request_business_partnership',
     'set_business_partnership_visibility',
+    'set_my_artist_directory_visibility',
+    'get_my_business_verification_applications',
+    'submit_business_verification',
     'admin_get_businesses_for_moderation',
+    'admin_get_business_verification_applications',
     'admin_moderate_business',
     'get_my_business_profile',
     'get_artist_business_directory',
@@ -110,5 +118,25 @@ WHERE p.pronamespace = 'public'::regnamespace
     'get_artist_gig_applications',
     'get_business_posted_gigs'
   )
+
+UNION ALL
+
+SELECT '6_storage_bucket',
+       b.id::text,
+       'public=' || b.public::text
+         || ' | limit=' || COALESCE(b.file_size_limit::text, '(none)')
+         || ' | mimes=' || COALESCE(pg_catalog.cardinality(b.allowed_mime_types)::text, '0')
+FROM storage.buckets b
+WHERE b.id = 'business-verification-docs'
+
+UNION ALL
+
+SELECT '7_storage_policies',
+       pol.policyname::text,
+       pol.cmd::text || ' (' || COALESCE(pg_catalog.array_to_string(pol.roles, ','), '') || ')'
+FROM pg_catalog.pg_policies pol
+WHERE pol.schemaname = 'storage'
+  AND pol.tablename = 'objects'
+  AND pol.policyname IN ('biz_verif_insert_own_folder', 'biz_verif_select_own_or_admin')
 
 ORDER BY 1, 2;

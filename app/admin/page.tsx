@@ -20,6 +20,11 @@ export default async function AdminOverviewPage() {
   const partnerRequestCount = adminBusinesses.filter(
     (b) => b.partner_status === "requested"
   ).length;
+  const pendingVerificationCount = adminBusinesses.filter(
+    (b) =>
+      b.verification_status === "pending" ||
+      b.verification_status === "under_review"
+  ).length;
   const approvedPartnerCount = adminBusinesses.filter(
     (b) => b.is_partner && b.partner_status === "approved"
   ).length;
@@ -46,6 +51,11 @@ export default async function AdminOverviewPage() {
             className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 font-semibold text-xs transition-colors shadow-2xs"
           >
             <span>🏢 Manage Businesses &amp; Partners</span>
+            {pendingVerificationCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-indigo-600 text-white font-black text-[10px]">
+                {pendingVerificationCount} verif
+              </span>
+            )}
             {partnerRequestCount > 0 && (
               <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-amber-950 font-black text-[10px]">
                 {partnerRequestCount} requests
@@ -182,21 +192,31 @@ export default async function AdminOverviewPage() {
               {verifiedBusinessCount} verified &bull; {approvedPartnerCount} partners
             </p>
           </div>
-          <div className="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between">
+          <div className="mt-4 pt-3 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2">
             <Link
               href="/admin/businesses"
               className="text-xs font-semibold text-blue-700 hover:text-blue-800 inline-flex items-center gap-1"
             >
               Manage Partners &rarr;
             </Link>
-            {partnerRequestCount > 0 && (
-              <Link
-                href="/admin/businesses?filter=requests"
-                className="text-[11px] font-bold text-amber-700 hover:underline"
-              >
-                {partnerRequestCount} pending
-              </Link>
-            )}
+            <div className="flex items-center gap-2">
+              {pendingVerificationCount > 0 && (
+                <Link
+                  href="/admin/businesses?filter=verification"
+                  className="text-[11px] font-bold text-indigo-700 hover:underline"
+                >
+                  {pendingVerificationCount} verif
+                </Link>
+              )}
+              {partnerRequestCount > 0 && (
+                <Link
+                  href="/admin/businesses?filter=requests"
+                  className="text-[11px] font-bold text-amber-700 hover:underline"
+                >
+                  {partnerRequestCount} requests
+                </Link>
+              )}
+            </div>
           </div>
         </div>
       </div>

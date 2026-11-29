@@ -292,11 +292,106 @@ export const setBusinessPartnershipVisibilitySchema = z.object({
   partnerPublicDirectoryOptIn: z.boolean().optional(),
 });
 
+export const setArtistDirectoryVisibilitySchema = z.object({
+  visible: z.boolean(),
+});
+
+export const BUSINESS_REGISTRATION_TYPES = [
+  "gst",
+  "fssai",
+  "shop_act",
+  "msme_udyam",
+  "company_cin",
+  "trade_license",
+  "pan",
+  "other",
+] as const;
+
+export const VERIFICATION_DOC_PATH_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.(pdf|jpg|jpeg|png|webp)$/i;
+
+export const submitBusinessVerificationSchema = z.object({
+  legalBusinessName: z
+    .string()
+    .trim()
+    .min(2, { message: "Legal business name must be at least 2 characters" })
+    .max(150, { message: "Legal business name cannot exceed 150 characters" }),
+  businessCategory: z.enum(BUSINESS_CATEGORY_VALUES, {
+    message: "Please select a valid business category",
+  }),
+  registeredCity: z
+    .string()
+    .trim()
+    .min(2, { message: "Registered city must be at least 2 characters" })
+    .max(100, { message: "Registered city cannot exceed 100 characters" }),
+  registeredAddress: z
+    .string()
+    .trim()
+    .min(5, { message: "Registered address must be at least 5 characters" })
+    .max(300, { message: "Registered address cannot exceed 300 characters" }),
+  officialContactName: z
+    .string()
+    .trim()
+    .min(2, { message: "Official contact name must be at least 2 characters" })
+    .max(120, { message: "Official contact name cannot exceed 120 characters" }),
+  officialPhone: z
+    .string()
+    .trim()
+    .min(7, { message: "Official contact phone is required" })
+    .max(25, { message: "Official contact phone cannot exceed 25 characters" })
+    .refine((val) => {
+      const digits = val.replace(/\D/g, "");
+      return digits.length >= 7 && digits.length <= 15;
+    }, { message: "Enter a valid phone number (7–15 digits)" }),
+  officialEmail: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .min(5, { message: "Official business email is required" })
+    .max(180, { message: "Official email cannot exceed 180 characters" })
+    .regex(/^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$/, {
+      message: "Enter a valid official business email address",
+    }),
+  registrationType: z.enum(BUSINESS_REGISTRATION_TYPES, {
+    message: "Select an official registration document type",
+  }),
+  registrationNumberRef: z
+    .string()
+    .trim()
+    .min(3, { message: "Registration / license number is required" })
+    .max(100, { message: "Registration reference cannot exceed 100 characters" }),
+  supportingDocPaths: z
+    .array(
+      z
+        .string()
+        .trim()
+        .refine(
+          (val) =>
+            !val.includes("..") &&
+            !val.includes("://") &&
+            !val.includes("\\") &&
+            VERIFICATION_DOC_PATH_REGEX.test(val),
+          {
+            message:
+              "Invalid supporting document reference. Upload PDF, JPG, PNG, or WEBP files directly.",
+          }
+        )
+    )
+    .min(1, { message: "Upload at least 1 supporting business document" })
+    .max(5, { message: "Upload at most 5 supporting documents per application" })
+    .refine((paths) => new Set(paths).size === paths.length, {
+      message: "Duplicate document attachments detected",
+    }),
+  applicantNotes: optionalTrimmedText(1000, "Additional notes"),
+});
+
 export const adminModerateBusinessSchema = z
   .object({
     businessId: z.string().uuid({ message: "Invalid business ID format." }),
     action: z.enum([
       "verify_business",
+      "review_business_verification",
+      "reject_business_verification",
       "unverify_business",
       "suspend_business",
       "reinstate_business",
@@ -309,6 +404,7 @@ export const adminModerateBusinessSchema = z
   .superRefine((data, ctx) => {
     if (
       [
+        "reject_business_verification",
         "unverify_business",
         "suspend_business",
         "reject_partnership",
@@ -330,6 +426,12 @@ export type RequestBusinessPartnershipInput = z.input<
 >;
 export type SetBusinessPartnershipVisibilityInput = z.input<
   typeof setBusinessPartnershipVisibilitySchema
+>;
+export type SetArtistDirectoryVisibilityInput = z.input<
+  typeof setArtistDirectoryVisibilitySchema
+>;
+export type SubmitBusinessVerificationInput = z.input<
+  typeof submitBusinessVerificationSchema
 >;
 export type AdminModerateBusinessInput = z.input<
   typeof adminModerateBusinessSchema

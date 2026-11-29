@@ -6,15 +6,23 @@ import dynamic from "next/dynamic";
 import { BookingEnquiryWithDetails } from "@/lib/enquiries/types";
 import BusinessEnquiriesPanel from "@/app/components/BusinessEnquiriesPanel";
 import { getBusinessPostedGigsAction } from "@/app/actions/businessGigs";
-import { getMyBusinessProfileAction } from "@/app/actions/businessDirectory";
+import {
+  getMyBusinessProfileAction,
+  getMyBusinessVerificationApplicationsAction,
+  setArtistDirectoryVisibilityAction,
+} from "@/app/actions/businessDirectory";
 import {
   BUSINESS_CATEGORY_LABELS,
+  BUSINESS_VERIFICATION_STATUS_META,
   type BusinessOwnProfile,
   type BusinessPostedGig,
+  type BusinessVerificationApplication,
+  type BusinessVerificationStatus,
 } from "@/lib/gigs/types";
 import BusinessGigsManager from "@/app/components/business/BusinessGigsManager";
 import BusinessTrustBadges from "@/app/components/business/BusinessTrustBadges";
 import BusinessPartnershipPanel from "@/app/components/business/BusinessPartnershipPanel";
+import BusinessVerificationPanel from "@/app/components/business/BusinessVerificationPanel";
 
 const GigFormModal = dynamic(
   () => import("@/app/components/business/GigFormModal"),
@@ -31,6 +39,7 @@ interface RestaurantDashboardClientProps {
   initialGigs: BusinessPostedGig[];
   initialGigsError: string | null;
   initialProfile: BusinessOwnProfile | null;
+  initialVerificationApps: BusinessVerificationApplication[];
 }
 
 // ⚠️ MOCK DEMONSTRATION DATA for non-enquiry sections only
@@ -101,20 +110,31 @@ export default function RestaurantDashboardClient({
   initialGigs,
   initialGigsError,
   initialProfile,
+  initialVerificationApps,
 }: RestaurantDashboardClientProps) {
   const [activeTab, setActiveTab] = useState<
-    "lineup" | "enquiries" | "gigs" | "partnership" | "shortlist" | "specs"
+    | "lineup"
+    | "enquiries"
+    | "gigs"
+    | "verification"
+    | "partnership"
+    | "shortlist"
+    | "specs"
   >("enquiries");
   const [showGigModal, setShowGigModal] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [editingGig, setEditingGig] = useState<BusinessPostedGig | null>(null);
   const [gigBanner, setGigBanner] = useState<string | null>(null);
+  const [visibilityError, setVisibilityError] = useState<string | null>(null);
+  const [isTogglingVisibility, setIsTogglingVisibility] = useState(false);
 
   // Preloaded authenticated user state
   const userEmail = initialUserEmail;
   const [myProfile, setMyProfile] = useState<BusinessOwnProfile | null>(
     initialProfile
   );
+  const [verificationApps, setVerificationApps] =
+    useState<BusinessVerificationApplication[]>(initialVerificationApps);
   const [enquiries] = useState<BookingEnquiryWithDetails[]>(initialEnquiries);
   const isLoadingEnquiries = false;
   const [postedGigs, setPostedGigs] = useState<BusinessPostedGig[]>(initialGigs);
@@ -122,11 +142,51 @@ export default function RestaurantDashboardClient({
   const [gigsError, setGigsError] = useState<string | null>(initialGigsError);
 
   const loadMyProfile = useCallback(async () => {
-    const profRes = await getMyBusinessProfileAction();
+    const [profRes, appsRes] = await Promise.all([
+      getMyBusinessProfileAction(),
+      getMyBusinessVerificationApplicationsAction(),
+    ]);
     if (profRes.success) {
       setMyProfile(profRes.data ?? null);
     }
+    if (appsRes.success && appsRes.data) {
+      setVerificationApps(appsRes.data);
+    }
   }, []);
+
+  const handleToggleDirectoryVisibility = useCallback(async () => {
+    if (
+      !myProfile ||
+      myProfile.account_status === "suspended" ||
+      isTogglingVisibility
+    ) {
+      return;
+    }
+    const nextVisible = !myProfile.artist_directory_visible;
+    const prevProfile = myProfile;
+    setVisibilityError(null);
+    setIsTogglingVisibility(true);
+    setMyProfile({ ...myProfile, artist_directory_visible: nextVisible });
+    try {
+      const res = await setArtistDirectoryVisibilityAction({
+        visible: nextVisible,
+      });
+      if (!res.success) {
+        setMyProfile(prevProfile);
+        setVisibilityError(
+          res.error || "Unable to update Visible to Artists toggle."
+        );
+        return;
+      }
+      setGigBanner(res.message || null);
+      await loadMyProfile();
+    } catch {
+      setMyProfile(prevProfile);
+      setVisibilityError("Unable to update Visible to Artists toggle.");
+    } finally {
+      setIsTogglingVisibility(false);
+    }
+  }, [myProfile, isTogglingVisibility, loadMyProfile]);
 
   const loadPostedGigs = useCallback(async () => {
     setIsLoadingGigs(true);
@@ -222,29 +282,68 @@ export default function RestaurantDashboardClient({
                       </span>
                     )}
                     {myProfile && (
-                      <span
-                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={myProfile.artist_directory_visible}
+                        aria-label="Visible to Artists"
+                        disabled={
+                          isTogglingVisibility ||
+                          myProfile.account_status === "suspended"
+                        }
+                        onClick={handleToggleDirectoryVisibility}
+                        title={
+                          myProfile.account_status === "suspended"
+                            ? "Suspended accounts remain hidden from Artists."
+                            : "One-click toggle: control whether registered Artists can discover your Business profile and venue identity."
+                        }
+                        className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-[11px] font-bold border transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
                           myProfile.artist_directory_visible
-                            ? "bg-indigo-50 text-indigo-700 border-indigo-200"
-                            : "bg-gray-100 text-gray-600 border-gray-200"
+                            ? "bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100"
+                            : "bg-gray-100 text-gray-700 border-gray-300 hover:bg-gray-200"
                         }`}
                       >
-                        {myProfile.artist_directory_visible
-                          ? "Artist Directory: Visible"
-                          : "Artist Directory: Hidden"}
-                      </span>
+                        <span
+                          className={`inline-block w-2 h-2 rounded-full ${
+                            myProfile.artist_directory_visible
+                              ? "bg-emerald-500"
+                              : "bg-gray-400"
+                          }`}
+                        />
+                        <span>
+                          Visible to Artists:{" "}
+                          {isTogglingVisibility
+                            ? "Saving…"
+                            : myProfile.artist_directory_visible
+                              ? "ON"
+                              : "OFF"}
+                        </span>
+                      </button>
                     )}
                   </div>
                   <p className="text-xs sm:text-sm text-gray-500">
                     {myProfile?.city
                       ? `${myProfile.city}${myProfile.state ? `, ${myProfile.state}` : ""} · `
                       : ""}
-                    Publish live gigs to Artists, review applicants, send enquiries, and manage your bookings.
+                    Publish live gigs to Artists, manage verification &amp; partnerships, and control your Artist Directory visibility.
                   </p>
                 </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
+                {myProfile && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("verification")}
+                    className="flex-1 md:flex-none text-center px-4 py-2.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-bold transition-colors cursor-pointer"
+                  >
+                    Business Verification:{" "}
+                    {BUSINESS_VERIFICATION_STATUS_META[
+                      (myProfile.verification_status as BusinessVerificationStatus) ||
+                        "unverified"
+                    ]?.label || "Not Submitted"}
+                  </button>
+                )}
                 {myProfile && (
                   <button
                     type="button"
@@ -274,23 +373,46 @@ export default function RestaurantDashboardClient({
             </div>
           </div>
 
+          {visibilityError && (
+            <div className="mb-6 p-4 rounded-2xl bg-red-50 border border-red-200 flex items-center justify-between gap-3 text-xs text-red-800 font-semibold">
+              <span>{visibilityError}</span>
+              <button
+                type="button"
+                onClick={() => setVisibilityError(null)}
+                className="text-red-500 hover:text-red-700 font-bold cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+          )}
+
           {myProfile && !myProfile.artist_directory_visible && myProfile.account_status === "active" && (
             <div className="mb-8 p-4 rounded-2xl bg-indigo-50/80 border border-indigo-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-indigo-950">
               <div>
                 <strong className="font-bold block">
-                  Your Business is currently hidden from the Artist-Only Business Directory
+                  Visible to Artists is currently OFF — your Business profile is hidden from Artists
                 </strong>
                 <span className="text-indigo-800">
-                  Add your business category &amp; city and opt in to let registered Artists discover your venue even when you have no open gigs. Personal contact details stay strictly private.
+                  Artists cannot view your Business directory card or venue identity until you turn Visible to Artists ON. Posted gigs still appear anonymously with your identity masked.
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowProfileModal(true)}
-                className="shrink-0 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-xs cursor-pointer transition-colors"
-              >
-                Enable Directory Visibility →
-              </button>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={isTogglingVisibility}
+                  onClick={handleToggleDirectoryVisibility}
+                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-xs cursor-pointer transition-colors disabled:opacity-60"
+                >
+                  {isTogglingVisibility ? "Updating…" : "Turn Visible to Artists ON"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowProfileModal(true)}
+                  className="px-4 py-2 rounded-xl border border-indigo-300 bg-white hover:bg-indigo-100/60 text-indigo-900 font-bold text-xs cursor-pointer transition-colors"
+                >
+                  Edit Profile Details
+                </button>
+              </div>
             </div>
           )}
 
@@ -428,6 +550,37 @@ export default function RestaurantDashboardClient({
               )}
             </button>
             <button
+              onClick={() => setActiveTab("verification")}
+              className={`pb-3 px-2 text-sm font-bold border-b-2 transition-all whitespace-nowrap flex items-center gap-2 cursor-pointer ${activeTab === "verification"
+                ? "border-purple-600 text-purple-600"
+                : "border-transparent text-gray-500 hover:text-gray-800"
+                }`}
+            >
+              Business Verification
+              {myProfile && (
+                <span
+                  className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold border ${
+                    myProfile.is_verified &&
+                    myProfile.verification_status === "verified"
+                      ? "bg-emerald-100 text-emerald-800 border-emerald-200"
+                      : myProfile.verification_status === "rejected" ||
+                          myProfile.verification_status === "revoked"
+                        ? "bg-red-100 text-red-800 border-red-200"
+                        : myProfile.verification_status === "under_review"
+                          ? "bg-indigo-100 text-indigo-800 border-indigo-200"
+                          : myProfile.verification_status === "pending"
+                            ? "bg-amber-100 text-amber-900 border-amber-200"
+                            : "bg-gray-100 text-gray-600 border-gray-200"
+                  }`}
+                >
+                  {BUSINESS_VERIFICATION_STATUS_META[
+                    (myProfile.verification_status as BusinessVerificationStatus) ||
+                      "unverified"
+                  ]?.label || "Not Submitted"}
+                </span>
+              )}
+            </button>
+            <button
               onClick={() => setActiveTab("partnership")}
               className={`pb-3 px-2 text-sm font-bold border-b-2 transition-all whitespace-nowrap flex items-center gap-2 cursor-pointer ${activeTab === "partnership"
                 ? "border-purple-600 text-purple-600"
@@ -491,6 +644,17 @@ export default function RestaurantDashboardClient({
                 setShowGigModal(true);
               }}
               onStatusChanged={(msg) => setGigBanner(msg)}
+            />
+          )}
+
+          {/* TAB: Business Verification Application & Document Upload */}
+          {activeTab === "verification" && (
+            <BusinessVerificationPanel
+              profile={myProfile}
+              applications={verificationApps}
+              onRefreshAll={loadMyProfile}
+              onBanner={(msg) => setGigBanner(msg)}
+              onOpenPartnershipTab={() => setActiveTab("partnership")}
             />
           )}
 

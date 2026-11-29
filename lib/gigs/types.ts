@@ -94,12 +94,90 @@ export type PartnershipStatus =
 
 export type AdminBusinessModerationAction =
   | "verify_business"
+  | "review_business_verification"
+  | "reject_business_verification"
   | "unverify_business"
   | "suspend_business"
   | "reinstate_business"
   | "approve_partnership"
   | "reject_partnership"
   | "revoke_partnership";
+
+export type BusinessVerificationStatus =
+  | "unverified"
+  | "pending"
+  | "under_review"
+  | "verified"
+  | "rejected"
+  | "revoked";
+
+export type BusinessVerificationAppStatus =
+  | "pending"
+  | "under_review"
+  | "approved"
+  | "rejected"
+  | "revoked"
+  | "superseded";
+
+export type BusinessRegistrationType =
+  | "gst"
+  | "fssai"
+  | "shop_act"
+  | "msme_udyam"
+  | "company_cin"
+  | "trade_license"
+  | "pan"
+  | "other";
+
+export const BUSINESS_REGISTRATION_TYPE_LABELS: Record<
+  BusinessRegistrationType,
+  string
+> = {
+  gst: "GSTIN Registration",
+  fssai: "FSSAI Food License",
+  shop_act: "Shop & Establishment Certificate",
+  msme_udyam: "MSME / Udyam Certificate",
+  company_cin: "Company Incorporation (CIN / LLPIN)",
+  trade_license: "Municipal Trade License",
+  pan: "Business PAN / Tax ID",
+  other: "Other Official Registration",
+};
+
+export const BUSINESS_VERIFICATION_STATUS_META: Record<
+  BusinessVerificationStatus,
+  { label: string; description: string }
+> = {
+  unverified: {
+    label: "Not Submitted",
+    description:
+      "Submit your official business registration details and supporting documents to apply for the Verified Business badge.",
+  },
+  pending: {
+    label: "Pending",
+    description:
+      "Your verification application and supporting documents have been submitted and are awaiting Platform Owner review.",
+  },
+  under_review: {
+    label: "Under Review",
+    description:
+      "The Platform Owner is currently reviewing your submitted registration details and supporting documents.",
+  },
+  verified: {
+    label: "Verified",
+    description:
+      "Your business registration has been verified by the Platform Owner. Your Verified Business badge is active.",
+  },
+  rejected: {
+    label: "Rejected",
+    description:
+      "Your previous verification request was rejected. Review the feedback below and resubmit with updated documentation.",
+  },
+  revoked: {
+    label: "Revoked",
+    description:
+      "Your verification badge was revoked by the Platform Owner. Review the reason below and resubmit when eligible.",
+  },
+};
 
 export const PARTNERSHIP_DISCLAIMER =
   "Official Partnered Business recognition reflects platform partnership approval. It does not guarantee payment, booking fulfillment, or event outcomes.";
@@ -220,8 +298,9 @@ export interface BusinessOwnProfile {
   artist_directory_visible: boolean;
   artist_directory_consented_at: string | null;
   is_verified: boolean;
-  verification_status: string;
+  verification_status: BusinessVerificationStatus;
   verified_at: string | null;
+  verification_decision_reason: string | null;
   is_partner: boolean;
   partner_status: PartnershipStatus;
   partner_requested_at: string | null;
@@ -252,7 +331,7 @@ export interface AdminBusinessModerationItem {
   instagram_url: string | null;
   account_status: string;
   is_verified: boolean;
-  verification_status: string;
+  verification_status: BusinessVerificationStatus;
   verified_at: string | null;
   is_partner: boolean;
   partner_status: PartnershipStatus;
@@ -273,6 +352,36 @@ export interface AdminBusinessModerationItem {
   open_gig_count: number;
   created_at: string;
   updated_at: string;
+}
+
+export interface BusinessVerificationApplication {
+  id: string;
+  business_id: string;
+  legal_business_name: string;
+  business_category: BusinessCategory | string;
+  registered_city: string;
+  registered_address: string;
+  official_contact_name: string;
+  official_phone: string;
+  official_email: string;
+  registration_type: BusinessRegistrationType | string;
+  registration_number_ref: string;
+  supporting_doc_paths: string[];
+  applicant_notes: string | null;
+  status: BusinessVerificationAppStatus;
+  admin_decision_notes: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminBusinessVerificationApplication
+  extends BusinessVerificationApplication {
+  business_name: string;
+  business_slug: string | null;
+  account_status: string;
+  current_verification_status: BusinessVerificationStatus;
+  current_is_verified: boolean;
 }
 
 export interface AdminBusinessAuditRecord {

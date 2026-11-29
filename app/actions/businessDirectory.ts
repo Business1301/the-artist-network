@@ -8,10 +8,15 @@ import {
 } from "@/lib/auth/actionSession";
 import {
   requestBusinessPartnershipSchema,
+  setArtistDirectoryVisibilitySchema,
   setBusinessPartnershipVisibilitySchema,
+  submitBusinessVerificationSchema,
   updateBusinessProfileSchema,
+  VERIFICATION_DOC_PATH_REGEX,
   type RequestBusinessPartnershipInput,
+  type SetArtistDirectoryVisibilityInput,
   type SetBusinessPartnershipVisibilityInput,
+  type SubmitBusinessVerificationInput,
   type UpdateBusinessProfileInput,
 } from "@/lib/gigs/schemas";
 import type {
@@ -20,6 +25,7 @@ import type {
   BusinessDirectoryFilterParams,
   BusinessOwnProfile,
   BusinessPublicProfile,
+  BusinessVerificationApplication,
   GigActionResult,
 } from "@/lib/gigs/types";
 
@@ -31,9 +37,12 @@ function parseDirectoryRpcError(
   if (
     msg.includes("Authentication required") ||
     msg.includes("Access Denied") ||
+    msg.includes("Action Denied") ||
     msg.includes("Invalid input") ||
     msg.includes("Invalid state") ||
-    msg.includes("Business profile not found")
+    msg.includes("Business profile not found") ||
+    msg.includes("already Verified") ||
+    msg.includes("already pending")
   ) {
     return msg;
   }
@@ -320,5 +329,188 @@ export async function setBusinessPartnershipVisibilityAction(
       ? "Partnership visibility opt-in saved."
       : "Partnership badge visibility withdrawn.",
     data: true,
+  };
+}
+
+export async function setArtistDirectoryVisibilityAction(
+  input: SetArtistDirectoryVisibilityInput
+): Promise<GigActionResult<boolean>> {
+  const session = await requireRoleActionSession("business");
+  if (!session.authorized) {
+    return { success: false, error: session.error };
+  }
+
+  const parsed = setArtistDirectoryVisibilitySchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      success: false,
+      error: "Invalid visibility setting.",
+      validationErrors: formatZodErrors(parsed.error),
+    };
+  }
+
+  const { error } = await session.supabase.rpc(
+    "set_my_artist_directory_visibility",
+    {
+      p_visible: parsed.data.visible,
+    }
+  );
+
+  if (error) {
+    return {
+      success: false,
+      error: parseDirectoryRpcError(
+        error,
+        "Unable to update Artist Directory visibility."
+      ),
+    };
+  }
+
+  revalidatePath("/dashboard/restaurant");
+  revalidatePath("/opportunities");
+  revalidatePath("/opportunities/businesses");
+  revalidatePath("/opportunities/business-gigs");
+  revalidatePath("/admin/businesses");
+  return {
+    success: true,
+    message: parsed.data.visible
+      ? "Visible to Artists is now ON. Artists can view your venue profile and gigs."
+      : "Visible to Artists is now OFF. Your business profile is hidden from Artists.",
+    data: true,
+  };
+}
+
+export async function getMyBusinessVerificationApplicationsAction(): Promise<
+  GigActionResult<BusinessVerificationApplication[]>
+> {
+  const session = await requireRoleActionSession("business");
+  if (!session.authorized) {
+    return { success: false, error: session.error };
+  }
+
+  const { data, error } = await session.supabase.rpc(
+    "get_my_business_verification_applications"
+  );
+
+  if (error) {
+    return {
+      success: false,
+      error: parseDirectoryRpcError(
+        error,
+        "Unable to load your verification applications."
+      ),
+    };
+  }
+
+  return {
+    success: true,
+    data: (data || []) as BusinessVerificationApplication[],
+  };
+}
+
+export async function submitBusinessVerificationAction(
+  input: SubmitBusinessVerificationInput
+): Promise<GigActionResult<string>> {
+  const session = await requireRoleActionSession("business");
+  if (!session.authorized) {
+    return { success: false, error: session.error };
+  }
+
+  const parsed = submitBusinessVerificationSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      success: false,
+      error: "Please review the highlighted verification fields.",
+      validationErrors: formatZodErrors(parsed.error),
+    };
+  }
+
+  const v = parsed.data;
+  const ownPrefix = `${session.userId}/`;
+  if (!v.supportingDocPaths.every((p) => p.startsWith(ownPrefix))) {
+    return {
+      success: false,
+      error:
+        "Access Denied: All supporting documents must belong to your own Business verification folder.",
+    };
+  }
+
+  const { data, error } = await session.supabase.rpc(
+    "submit_business_verification",
+    {
+      p_legal_business_name: v.legalBusinessName,
+      p_business_category: v.businessCategory,
+      p_registered_city: v.registeredCity,
+      p_registered_address: v.registeredAddress,
+      p_official_contact_name: v.officialContactName,
+      p_official_phone: v.officialPhone,
+      p_official_email: v.officialEmail,
+      p_registration_type: v.registrationType,
+      p_registration_number_ref: v.registrationNumberRef,
+      p_supporting_doc_paths: v.supportingDocPaths,
+      p_applicant_notes: v.applicantNotes,
+    }
+  );
+
+  if (error) {
+    return {
+      success: false,
+      error: parseDirectoryRpcError(
+        error,
+        "Unable to submit your verification application."
+      ),
+    };
+  }
+
+  revalidatePath("/dashboard/restaurant");
+  revalidatePath("/admin");
+  revalidatePath("/admin/businesses");
+  return {
+    success: true,
+    message:
+      "Business verification application submitted! Your status is now Pending Platform Owner review.",
+    data: String(data || ""),
+  };
+}
+
+export async function getMyVerificationDocSignedUrlAction(
+  docPath: string
+): Promise<GigActionResult<string>> {
+  const session = await requireRoleActionSession("business");
+  if (!session.authorized) {
+    return { success: false, error: session.error };
+  }
+
+  const cleaned = docPath.trim();
+  if (
+    !cleaned ||
+    cleaned.includes("..") ||
+    cleaned.includes("://") ||
+    cleaned.includes("\\") ||
+    !VERIFICATION_DOC_PATH_REGEX.test(cleaned) ||
+    !cleaned.startsWith(`${session.userId}/`)
+  ) {
+    return {
+      success: false,
+      error: "Access Denied: Invalid or unauthorized verification document path.",
+    };
+  }
+
+  const { data, error } = await session.supabase.storage
+    .from("business-verification-docs")
+    .createSignedUrl(cleaned, 60);
+
+  if (error || !data?.signedUrl) {
+    return {
+      success: false,
+      error:
+        error?.message ||
+        "Unable to generate a temporary download link for this document.",
+    };
+  }
+
+  return {
+    success: true,
+    data: data.signedUrl,
   };
 }

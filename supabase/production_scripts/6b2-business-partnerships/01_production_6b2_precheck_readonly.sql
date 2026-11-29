@@ -39,4 +39,12 @@ SELECT '2_existing_business_profiles_state',
        )::text
 FROM public.business_profiles
 
+UNION ALL
+
+SELECT '3_storage_buckets_check',
+       COALESCE(MAX(id), 'NO_6B2_BUCKET_YET'),
+       'artist-media=' || COUNT(*) FILTER (WHERE id = 'artist-media')::text
+         || ' | business-verification-docs=' || COUNT(*) FILTER (WHERE id = 'business-verification-docs')::text
+FROM storage.buckets
+
 ORDER BY 1, 2;
