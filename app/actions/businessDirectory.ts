@@ -234,7 +234,7 @@ export async function updateMyBusinessProfileAction(
     success: true,
     message: v.artistDirectoryVisible
       ? "Business profile saved and discoverable in the Artist-only Business Directory."
-      : "Business profile saved. Your venue and identity are currently hidden from Artists.",
+      : "Business profile saved. Your venue and posted gigs are hidden from Artist discovery; existing records are preserved.",
     data: true,
   };
 }
@@ -375,7 +375,7 @@ export async function setArtistDirectoryVisibilityAction(
     success: true,
     message: parsed.data.visible
       ? "Visible to Artists is now ON. Artists can view your venue profile and gigs."
-      : "Visible to Artists is now OFF. Your business profile is hidden from Artists.",
+      : "Visible to Artists is now OFF. Your profile and gigs are hidden from Artist discovery; existing applications and booking records remain preserved.",
     data: true,
   };
 }

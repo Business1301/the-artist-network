@@ -161,7 +161,7 @@ export default function BusinessProfileSettingsModal({
             <p className="text-[11px] text-purple-900/80 pl-7 leading-relaxed">
               <strong>Privacy guarantee:</strong> Your designated Contact Name (
               <span className="font-semibold">{initialProfile.contact_name}</span>), account email, phone, and internal moderation records are{" "}
-              <strong>never shared</strong>. When turned OFF, your venue profile, gig identity, and Verified / Partner badges are completely hidden from Artists.
+              <strong>never shared</strong>. When turned OFF, your venue profile, posted gigs, venue details, and Verified / Partner badges are completely hidden from Artist discovery while existing applications and booking records remain preserved.
             </p>
           </div>
 

@@ -174,7 +174,7 @@ export default function ArtistGigDetailClient({
                 <strong className="text-gray-900">{gig.business_name}</strong>
               )}
               {" · "}
-              {gig.venue_location}, {gig.city}
+              {[gig.venue_location, gig.city].filter(Boolean).join(", ")}
             </p>
           </div>
 

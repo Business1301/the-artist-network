@@ -260,7 +260,7 @@ export default function ArtistGigApplicationsPanel({
                       ) : (
                         <strong>{app.business_name}</strong>
                       )}{" "}
-                      · {app.venue_location}, {app.city}
+                      · {[app.venue_location, app.city].filter(Boolean).join(", ")}
                     </p>
                     <p className="text-xs text-gray-500">
                       📅 {formatEventDateIst(app.event_date)} · {formatTime12h(app.event_start_time)}

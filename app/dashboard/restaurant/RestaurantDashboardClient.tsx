@@ -393,7 +393,7 @@ export default function RestaurantDashboardClient({
                   Visible to Artists is currently OFF — your Business profile is hidden from Artists
                 </strong>
                 <span className="text-indigo-800">
-                  Artists cannot view your Business directory card or venue identity until you turn Visible to Artists ON. Posted gigs still appear anonymously with your identity masked.
+                  Artists cannot view your Business directory card, posted gigs, or venue details until you turn Visible to Artists ON. Existing applications and booking records remain preserved.
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
