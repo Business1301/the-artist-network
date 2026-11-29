@@ -20,6 +20,7 @@ import {
   sanitizeHttpsUrl,
 } from "@/lib/gigs/types";
 import ArtistBusinessGigsBoard from "@/app/components/gigs/ArtistBusinessGigsBoard";
+import BusinessTrustBadges from "@/app/components/business/BusinessTrustBadges";
 
 export const instant = false;
 
@@ -165,11 +166,11 @@ async function BusinessPublicProfileContent({
                   <h1 className="text-xl sm:text-2xl font-extrabold text-gray-900">
                     {biz.business_name}
                   </h1>
-                  {biz.is_verified && (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                      ✓ Verified Business
-                    </span>
-                  )}
+                  <BusinessTrustBadges
+                    isVerified={biz.is_verified}
+                    isPartner={biz.is_partner}
+                    showDisclaimer
+                  />
                 </div>
                 <p className="text-xs sm:text-sm text-gray-600 font-medium">
                   {catLabel}

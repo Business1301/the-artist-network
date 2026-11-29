@@ -13,6 +13,7 @@ import {
 import { useNowMs } from "@/lib/gigs/useNowMs";
 import { setBusinessGigStatusAction } from "@/app/actions/businessGigs";
 import GigApplicantsPanel from "./GigApplicantsPanel";
+import BusinessTrustBadges from "./BusinessTrustBadges";
 
 interface BusinessGigsManagerProps {
   gigs: BusinessPostedGig[];
@@ -241,15 +242,12 @@ export default function BusinessGigsManager({
                       >
                         {st.label}
                       </span>
-                      {gig.business_verified ? (
-                        <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
-                          ✓ Verified Business
-                        </span>
-                      ) : (
-                        <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-gray-100 text-gray-500">
-                          Unverified Business
-                        </span>
-                      )}
+                      <BusinessTrustBadges
+                        isVerified={gig.business_verified}
+                        isPartner={gig.business_partnered}
+                        compact
+                        showRegisteredFallback
+                      />
                       {isRemoved && (
                         <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-red-100 text-red-800 border border-red-200">
                           Removed by Moderation

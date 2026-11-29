@@ -14,6 +14,7 @@ import {
   formatTime12h,
 } from "@/lib/gigs/types";
 import { getArtistBusinessGigsAction } from "@/app/actions/businessGigs";
+import BusinessTrustBadges from "@/app/components/business/BusinessTrustBadges";
 
 const GigApplicationModal = dynamic(() => import("./GigApplicationModal"), {
   ssr: false,
@@ -404,12 +405,12 @@ export default function ArtistBusinessGigsBoard({
                     <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200">
                       {gig.artist_category}
                     </span>
-                    <div className="flex items-center gap-1.5">
-                      {gig.business_verified && (
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
-                          ✓ Verified Business
-                        </span>
-                      )}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <BusinessTrustBadges
+                        isVerified={gig.business_verified}
+                        isPartner={gig.business_partnered}
+                        compact
+                      />
                       {appBadge && (
                         <span
                           className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${appBadge.cls}`}
@@ -428,7 +429,19 @@ export default function ArtistBusinessGigsBoard({
                       {gig.title}
                     </Link>
                     <p className="text-xs text-gray-500 mt-1">
-                      Hosted by <strong className="text-gray-800">{gig.business_name}</strong>
+                      Hosted by{" "}
+                      {gig.business_slug ? (
+                        <Link
+                          href={`/opportunities/businesses/${gig.business_slug}`}
+                          className="font-bold text-gray-800 hover:text-purple-700 hover:underline"
+                        >
+                          {gig.business_name}
+                        </Link>
+                      ) : (
+                        <strong className="text-gray-700">
+                          {gig.business_name}
+                        </strong>
+                      )}
                       {" · "}
                       {gig.venue_location}, {gig.city}
                     </p>

@@ -18,6 +18,7 @@ export default function AdminNavbar({ adminName, adminEmail }: AdminNavbarProps)
   const navLinks = [
     { href: "/admin", label: "Overview", icon: "📊" },
     { href: "/admin/applications", label: "Applications", icon: "📝" },
+    { href: "/admin/businesses", label: "Businesses", icon: "🏢" },
     { href: "/admin/audit-logs", label: "Audit Logs", icon: "📜" },
   ];
 

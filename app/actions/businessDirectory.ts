@@ -7,7 +7,11 @@ import {
   requireRoleActionSession,
 } from "@/lib/auth/actionSession";
 import {
+  requestBusinessPartnershipSchema,
+  setBusinessPartnershipVisibilitySchema,
   updateBusinessProfileSchema,
+  type RequestBusinessPartnershipInput,
+  type SetBusinessPartnershipVisibilityInput,
   type UpdateBusinessProfileInput,
 } from "@/lib/gigs/schemas";
 import type {
@@ -28,6 +32,7 @@ function parseDirectoryRpcError(
     msg.includes("Authentication required") ||
     msg.includes("Access Denied") ||
     msg.includes("Invalid input") ||
+    msg.includes("Invalid state") ||
     msg.includes("Business profile not found")
   ) {
     return msg;
@@ -214,11 +219,106 @@ export async function updateMyBusinessProfileAction(
   revalidatePath("/dashboard/restaurant");
   revalidatePath("/opportunities");
   revalidatePath("/opportunities/businesses");
+  revalidatePath("/opportunities/business-gigs");
+  revalidatePath("/admin/businesses");
   return {
     success: true,
     message: v.artistDirectoryVisible
       ? "Business profile saved and discoverable in the Artist-only Business Directory."
-      : "Business profile saved. Your venue is currently hidden from the Artist Business Directory.",
+      : "Business profile saved. Your venue and identity are currently hidden from Artists.",
+    data: true,
+  };
+}
+
+export async function requestBusinessPartnershipAction(
+  input: RequestBusinessPartnershipInput
+): Promise<GigActionResult<boolean>> {
+  const session = await requireRoleActionSession("business");
+  if (!session.authorized) {
+    return { success: false, error: session.error };
+  }
+
+  const parsed = requestBusinessPartnershipSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      success: false,
+      error: "Please fix the partnership request note.",
+      validationErrors: formatZodErrors(parsed.error),
+    };
+  }
+
+  const { error } = await session.supabase.rpc(
+    "request_business_partnership",
+    { p_request_note: parsed.data.requestNote }
+  );
+
+  if (error) {
+    return {
+      success: false,
+      error: parseDirectoryRpcError(
+        error,
+        "Unable to submit partnership request."
+      ),
+    };
+  }
+
+  revalidatePath("/dashboard/restaurant");
+  revalidatePath("/admin");
+  revalidatePath("/admin/businesses");
+  return {
+    success: true,
+    message:
+      "Partnership interest submitted! Platform Owner review is required before official partner status is granted.",
+    data: true,
+  };
+}
+
+export async function setBusinessPartnershipVisibilityAction(
+  input: SetBusinessPartnershipVisibilityInput
+): Promise<GigActionResult<boolean>> {
+  const session = await requireRoleActionSession("business");
+  if (!session.authorized) {
+    return { success: false, error: session.error };
+  }
+
+  const parsed = setBusinessPartnershipVisibilitySchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      success: false,
+      error: "Invalid partnership visibility settings.",
+      validationErrors: formatZodErrors(parsed.error),
+    };
+  }
+
+  const { error } = await session.supabase.rpc(
+    "set_business_partnership_visibility",
+    {
+      p_partner_opt_in: parsed.data.partnerOptIn,
+      p_partner_public_directory_opt_in:
+        parsed.data.partnerPublicDirectoryOptIn ?? null,
+    }
+  );
+
+  if (error) {
+    return {
+      success: false,
+      error: parseDirectoryRpcError(
+        error,
+        "Unable to update partnership visibility settings."
+      ),
+    };
+  }
+
+  revalidatePath("/dashboard/restaurant");
+  revalidatePath("/opportunities");
+  revalidatePath("/opportunities/businesses");
+  revalidatePath("/opportunities/business-gigs");
+  revalidatePath("/admin/businesses");
+  return {
+    success: true,
+    message: parsed.data.partnerOptIn
+      ? "Partnership visibility opt-in saved."
+      : "Partnership badge visibility withdrawn.",
     data: true,
   };
 }

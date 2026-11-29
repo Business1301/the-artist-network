@@ -2290,3 +2290,29 @@ All 16 scenarios executed with real JWT-authenticated synthetic accounts on stag
   - Migration file: `supabase/migrations/20261201120000_phase6b1_artist_business_directory.sql` (not yet executed against Production).
   - Added `supabase/production_scripts/6b-business-directory/03_production_directory_ledger_and_reload.sql` to record `20261201120000` in `supabase_migrations.schema_migrations` and issue `NOTIFY pgrst, 'reload schema'` after manual Owner execution in the Supabase SQL Editor.
   - Existing onboarded Businesses default to `artist_directory_visible = false` (hidden from directory until explicit opt-in, while active gigs remain visible via `get_artist_business_gigs`), pending Owner approval on whether to keep opt-in vs backfill existing verified Businesses.
+
+---
+
+## 34. Phase 6B-2: Our Partnered Business Status, Workflow & Badge (`feat/phase-6b2`, 2026-11-29)
+
+- **Branch & Deployment Boundary:** Developed locally on `feat/phase-6b2` branched from `master` (`1871ab6`). Zero Production SQL executed, zero pushes, and Phase `6B-3` public `/partners` directory & `Upcoming Performances` intentionally preserved for the separate milestone.
+- **3-Tier Trust Model & Strict Badge Rules:**
+  - `Registered Business`: normal account (`is_verified = false`), no verification/partner badge.
+  - `Verified Business`: strictly `is_verified = true AND verification_status = 'verified' AND account_status = 'active'` (`is_effective_verified_business`).
+  - `Our Partnered Business`: strictly `Verified Business` + Admin `is_partner = true` + `partner_status = 'approved'` + Business `partner_opt_in = true` + `account_status = 'active'` (`is_effective_partner_business`). Partner badge is never auto-awarded on verification, and Verified + Partnered badges render independently with neutral non-guarantee recognition text (`PARTNERSHIP_DISCLAIMER`).
+- **Database Migration & Security (`20261202000000_phase6b2_business_partnerships.sql`):**
+  - Repairs `public.is_admin()` (replacing the reserved SQL keyword local variable `current_role` from `20261101120000_admin_system.sql` with `v_user_role`) so Owner Admin policies & RPCs consistently recognize `public.profiles.role = 'admin'`.
+  - Extends `public.business_profiles` with `partner_status`, `partner_requested_at`, `partner_request_note`, `partner_opt_in_at`, `partner_public_directory_opt_in` (separate Phase 6B-3 public opt-in), `partner_public_directory_opt_in_at`, `partner_decision_reason`, `partner_revoked_at`, `partner_reviewed_by`, `partner_reviewed_at`.
+  - Adds immutable Owner-only `public.admin_business_audit_logs` (`REVOKE ALL` / `authenticated SELECT` + `public.is_admin()`).
+  - Hardens `enforce_business_profile_protection()` to block non-admin modification of verification, partnership approval/revocation, suspension, and direct `partner_status` tampering (allowing only `request_business_partnership` transition to `'requested'`).
+  - Enforces `"Visible to Artists"` (`artist_directory_visible`) privacy across Business Gigs discovery (`get_artist_business_gigs`, `get_artist_business_gig_detail`, `get_artist_gig_applications`) and direct `business_gigs` Artist SELECT RLS (`is_artist_visible_business_account`), masking `business_id`, `business_slug`, `business_name`, Verified badge, Partner badge, and name search when OFF while preserving existing account, applications, and partnership records.
+  - Adds `request_business_partnership()`, `set_business_partnership_visibility()`, `admin_get_businesses_for_moderation()`, and `admin_moderate_business()` (verify/unverify, suspend/reinstate, approve/reject/revoke partnership with mandatory audit reasons and auto-revocation of active partnership if verification is removed or account is suspended).
+- **Application UI & Actions:**
+  - Business Dashboard (`/dashboard/restaurant`): Header trust badges (`BusinessTrustBadges`), dedicated **Trust & Partnership** tab (`BusinessPartnershipPanel`) with 3-tier overview, activation checklist, request/re-request form, partnership visibility toggle (`partner_opt_in`), and separate future Phase 6B-3 public directory opt-in (`partner_public_directory_opt_in`).
+  - Owner Admin Portal (`/admin/businesses`, `/admin`, `/admin/audit-logs`, `AdminNavbar`): Owner-only `AdminBusinessesManager` (`app/actions/adminBusiness.ts`) + `AdminBusinessAuditViewer` via `AdminAuditTabs`.
+  - Artist Discovery & Gig Cards (`ArtistBusinessDirectoryBoard`, `/opportunities/businesses/[slug]`, `ArtistBusinessGigsBoard`, `ArtistGigDetailClient`, `ArtistGigApplicationsPanel`, `BusinessGigsManager`, `BusinessGigDetailClient`): Unified `Verified Business` + distinct premium metallic `Our Partnered Business` badges and zero-leak hidden profile handling.
+- **Manual Production SQL Scripts (Not Executed):**
+  - `supabase/production_scripts/6b2-business-partnerships/01_production_6b2_precheck_readonly.sql`
+  - `supabase/migrations/20261202000000_phase6b2_business_partnerships.sql`
+  - `supabase/production_scripts/6b2-business-partnerships/02_production_6b2_ledger_and_reload.sql`
+  - `supabase/production_scripts/6b2-business-partnerships/03_production_6b2_postcheck_verify_readonly.sql`

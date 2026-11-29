@@ -1,10 +1,14 @@
 import { getAdminAuditLogs } from "@/app/actions/admin";
-import AuditLogViewer from "@/app/components/AuditLogViewer";
+import { getAdminBusinessAuditLogsAction } from "@/app/actions/adminBusiness";
+import AdminAuditTabs from "@/app/components/admin/AdminAuditTabs";
 
 export const instant = false;
 
 export default async function AuditLogsPage() {
-  const initialData = await getAdminAuditLogs(1, 25);
+  const [initialArtistData, initialBusinessData] = await Promise.all([
+    getAdminAuditLogs(1, 25),
+    getAdminBusinessAuditLogsAction(1, 25),
+  ]);
 
   return (
     <div className="space-y-6">
@@ -14,15 +18,16 @@ export default async function AuditLogsPage() {
           Platform Moderation Audit Trail
         </h1>
         <p className="text-xs sm:text-sm text-gray-500 mt-1">
-          Cryptographically immutable audit records logged atomically with each moderation decision.
+          Immutable audit records logged atomically with every Artist moderation and Business verification / partnership decision.
         </p>
       </div>
 
-      {/* Audit Log Table Viewer */}
-      <AuditLogViewer
-        initialLogs={initialData.logs}
-        initialTotal={initialData.totalCount}
-        pageSize={initialData.pageSize}
+      <AdminAuditTabs
+        initialArtistLogs={initialArtistData.logs}
+        initialArtistTotal={initialArtistData.totalCount}
+        initialBusinessLogs={initialBusinessData.logs}
+        initialBusinessTotal={initialBusinessData.totalCount}
+        pageSize={initialArtistData.pageSize}
       />
     </div>
   );

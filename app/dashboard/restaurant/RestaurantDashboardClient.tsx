@@ -13,6 +13,8 @@ import {
   type BusinessPostedGig,
 } from "@/lib/gigs/types";
 import BusinessGigsManager from "@/app/components/business/BusinessGigsManager";
+import BusinessTrustBadges from "@/app/components/business/BusinessTrustBadges";
+import BusinessPartnershipPanel from "@/app/components/business/BusinessPartnershipPanel";
 
 const GigFormModal = dynamic(
   () => import("@/app/components/business/GigFormModal"),
@@ -101,7 +103,7 @@ export default function RestaurantDashboardClient({
   initialProfile,
 }: RestaurantDashboardClientProps) {
   const [activeTab, setActiveTab] = useState<
-    "lineup" | "enquiries" | "gigs" | "shortlist" | "specs"
+    "lineup" | "enquiries" | "gigs" | "partnership" | "shortlist" | "specs"
   >("enquiries");
   const [showGigModal, setShowGigModal] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
@@ -207,9 +209,16 @@ export default function RestaurantDashboardClient({
                           myProfile.business_category
                         : "Venue / Organiser"}
                     </span>
-                    {myProfile?.is_verified && (
-                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                        ✓ Verified
+                    {myProfile && (
+                      <BusinessTrustBadges
+                        isVerified={myProfile.is_verified}
+                        isPartner={myProfile.partner_badge_active}
+                        showRegisteredFallback
+                      />
+                    )}
+                    {myProfile?.is_partner && !myProfile.partner_badge_active && (
+                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                        Partner Approved (Badge Hidden)
                       </span>
                     )}
                     {myProfile && (
@@ -419,6 +428,25 @@ export default function RestaurantDashboardClient({
               )}
             </button>
             <button
+              onClick={() => setActiveTab("partnership")}
+              className={`pb-3 px-2 text-sm font-bold border-b-2 transition-all whitespace-nowrap flex items-center gap-2 cursor-pointer ${activeTab === "partnership"
+                ? "border-purple-600 text-purple-600"
+                : "border-transparent text-gray-500 hover:text-gray-800"
+                }`}
+            >
+              Trust &amp; Partnership
+              {myProfile?.partner_status === "requested" && (
+                <span className="text-[10px] px-1.5 py-0.5 rounded-full font-bold bg-amber-100 text-amber-900">
+                  Pending
+                </span>
+              )}
+              {myProfile?.is_partner && myProfile.partner_status === "approved" && (
+                <span className="text-[10px] px-1.5 py-0.5 rounded-full font-bold bg-amber-100 text-amber-950 border border-amber-300">
+                  ★ Partner
+                </span>
+              )}
+            </button>
+            <button
               onClick={() => setActiveTab("lineup")}
               className={`pb-3 px-2 text-sm font-bold border-b-2 transition-all whitespace-nowrap cursor-pointer ${activeTab === "lineup"
                 ? "border-purple-600 text-purple-600"
@@ -463,6 +491,16 @@ export default function RestaurantDashboardClient({
                 setShowGigModal(true);
               }}
               onStatusChanged={(msg) => setGigBanner(msg)}
+            />
+          )}
+
+          {/* TAB: Business Trust & Official Partnership */}
+          {activeTab === "partnership" && (
+            <BusinessPartnershipPanel
+              profile={myProfile}
+              onRefreshProfile={loadMyProfile}
+              onBanner={(msg) => setGigBanner(msg)}
+              onOpenProfileModal={() => setShowProfileModal(true)}
             />
           )}
 

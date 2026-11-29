@@ -3,6 +3,7 @@
 import { useState, useCallback } from "react";
 import Link from "next/link";
 import SafeOptimizedImage from "@/app/components/SafeOptimizedImage";
+import BusinessTrustBadges from "@/app/components/business/BusinessTrustBadges";
 import {
   BUSINESS_CATEGORY_LABELS,
   type ActiveBusinessForArtist,
@@ -325,11 +326,12 @@ function BusinessDirectoryCard({
             </div>
           </div>
 
-          {business.is_verified && (
-            <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-              ✓ Verified
-            </span>
-          )}
+          <BusinessTrustBadges
+            isVerified={business.is_verified}
+            isPartner={business.is_partner}
+            compact
+            className="justify-end"
+          />
         </div>
 
         <p className="text-xs text-gray-500 flex items-center gap-1.5">

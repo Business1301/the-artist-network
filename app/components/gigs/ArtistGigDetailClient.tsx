@@ -17,6 +17,7 @@ import {
   getArtistBusinessGigDetailAction,
   withdrawGigApplicationAction,
 } from "@/app/actions/businessGigs";
+import BusinessTrustBadges from "@/app/components/business/BusinessTrustBadges";
 
 const GigApplicationModal = dynamic(() => import("./GigApplicationModal"), {
   ssr: false,
@@ -144,11 +145,11 @@ export default function ArtistGigDetailClient({
               <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200">
                 {gig.artist_category}
               </span>
-              {gig.business_verified && (
-                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
-                  ✓ Verified Business
-                </span>
-              )}
+              <BusinessTrustBadges
+                isVerified={gig.business_verified}
+                isPartner={gig.business_partnered}
+                showDisclaimer
+              />
               {gig.status !== "open" && (
                 <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-700 border border-gray-200 capitalize">
                   Gig {gig.status}
@@ -161,7 +162,17 @@ export default function ArtistGigDetailClient({
             </h1>
 
             <p className="text-xs sm:text-sm text-gray-600">
-              Posted by <strong className="text-gray-900">{gig.business_name}</strong>
+              Posted by{" "}
+              {gig.business_slug ? (
+                <Link
+                  href={`/opportunities/businesses/${gig.business_slug}`}
+                  className="font-bold text-gray-900 hover:text-purple-700 hover:underline"
+                >
+                  {gig.business_name}
+                </Link>
+              ) : (
+                <strong className="text-gray-900">{gig.business_name}</strong>
+              )}
               {" · "}
               {gig.venue_location}, {gig.city}
             </p>

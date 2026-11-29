@@ -4,15 +4,28 @@ import {
   getArtistApplications,
   getAdminAuditLogs,
 } from "@/app/actions/admin";
+import { getAdminBusinessesAction } from "@/app/actions/adminBusiness";
 
 export const instant = false;
 
 export default async function AdminOverviewPage() {
-  const [metrics, suspendedProfiles, recentAudit] = await Promise.all([
-    getAdminMetrics(),
-    getArtistApplications("suspended"),
-    getAdminAuditLogs(1, 6),
-  ]);
+  const [metrics, suspendedProfiles, recentAudit, adminBusinesses] =
+    await Promise.all([
+      getAdminMetrics(),
+      getArtistApplications("suspended"),
+      getAdminAuditLogs(1, 6),
+      getAdminBusinessesAction(),
+    ]);
+
+  const partnerRequestCount = adminBusinesses.filter(
+    (b) => b.partner_status === "requested"
+  ).length;
+  const approvedPartnerCount = adminBusinesses.filter(
+    (b) => b.is_partner && b.partner_status === "approved"
+  ).length;
+  const verifiedBusinessCount = adminBusinesses.filter(
+    (b) => b.effective_verified
+  ).length;
 
   return (
     <div className="space-y-8">
@@ -28,6 +41,17 @@ export default async function AdminOverviewPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/admin/businesses"
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 font-semibold text-xs transition-colors shadow-2xs"
+          >
+            <span>🏢 Manage Businesses &amp; Partners</span>
+            {partnerRequestCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-amber-950 font-black text-[10px]">
+                {partnerRequestCount} requests
+              </span>
+            )}
+          </Link>
           <Link
             href="/admin/applications?status=published&verified=false"
             className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 font-semibold text-xs transition-colors shadow-2xs"
@@ -155,13 +179,24 @@ export default async function AdminOverviewPage() {
               {metrics.totalBusinesses}
             </div>
             <p className="text-xs text-gray-500 mt-1">
-              Venues, event organizers & clients
+              {verifiedBusinessCount} verified &bull; {approvedPartnerCount} partners
             </p>
           </div>
-          <div className="mt-4 pt-3 border-t border-gray-100">
-            <span className="text-xs text-gray-500">
-              Queried securely via role = &apos;business&apos;
-            </span>
+          <div className="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between">
+            <Link
+              href="/admin/businesses"
+              className="text-xs font-semibold text-blue-700 hover:text-blue-800 inline-flex items-center gap-1"
+            >
+              Manage Partners &rarr;
+            </Link>
+            {partnerRequestCount > 0 && (
+              <Link
+                href="/admin/businesses?filter=requests"
+                className="text-[11px] font-bold text-amber-700 hover:underline"
+              >
+                {partnerRequestCount} pending
+              </Link>
+            )}
           </div>
         </div>
       </div>

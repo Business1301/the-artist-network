@@ -283,4 +283,54 @@ export const updateBusinessProfileSchema = z.object({
   artistDirectoryVisible: z.boolean(),
 });
 
+export const requestBusinessPartnershipSchema = z.object({
+  requestNote: optionalTrimmedText(1000, "Partnership request note"),
+});
+
+export const setBusinessPartnershipVisibilitySchema = z.object({
+  partnerOptIn: z.boolean(),
+  partnerPublicDirectoryOptIn: z.boolean().optional(),
+});
+
+export const adminModerateBusinessSchema = z
+  .object({
+    businessId: z.string().uuid({ message: "Invalid business ID format." }),
+    action: z.enum([
+      "verify_business",
+      "unverify_business",
+      "suspend_business",
+      "reinstate_business",
+      "approve_partnership",
+      "reject_partnership",
+      "revoke_partnership",
+    ]),
+    reason: optionalTrimmedText(1000, "Reason"),
+  })
+  .superRefine((data, ctx) => {
+    if (
+      [
+        "unverify_business",
+        "suspend_business",
+        "reject_partnership",
+        "revoke_partnership",
+      ].includes(data.action) &&
+      (!data.reason || data.reason.trim().length < 5)
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["reason"],
+        message: "A specific reason (at least 5 characters) is required for this decision.",
+      });
+    }
+  });
+
 export type UpdateBusinessProfileInput = z.input<typeof updateBusinessProfileSchema>;
+export type RequestBusinessPartnershipInput = z.input<
+  typeof requestBusinessPartnershipSchema
+>;
+export type SetBusinessPartnershipVisibilityInput = z.input<
+  typeof setBusinessPartnershipVisibilitySchema
+>;
+export type AdminModerateBusinessInput = z.input<
+  typeof adminModerateBusinessSchema
+>;

@@ -14,6 +14,7 @@ import {
   getArtistGigApplicationsAction,
   withdrawGigApplicationAction,
 } from "@/app/actions/businessGigs";
+import BusinessTrustBadges from "@/app/components/business/BusinessTrustBadges";
 
 interface ArtistGigApplicationsPanelProps {
   initialApplications: ArtistGigApplicationItem[];
@@ -229,11 +230,11 @@ export default function ArtistGigApplicationsPanel({
                       >
                         {st.label}
                       </span>
-                      {app.business_verified && (
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
-                          ✓ Verified Business
-                        </span>
-                      )}
+                      <BusinessTrustBadges
+                        isVerified={app.business_verified}
+                        isPartner={app.business_partnered}
+                        compact
+                      />
                       {app.gig_status !== "open" && (
                         <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-gray-100 text-gray-600">
                           Gig {app.gig_status}
@@ -249,7 +250,17 @@ export default function ArtistGigApplicationsPanel({
                     </Link>
 
                     <p className="text-xs text-gray-600">
-                      <strong>{app.business_name}</strong> · {app.venue_location}, {app.city}
+                      {app.business_slug ? (
+                        <Link
+                          href={`/opportunities/businesses/${app.business_slug}`}
+                          className="font-bold text-gray-800 hover:text-purple-700 hover:underline"
+                        >
+                          {app.business_name}
+                        </Link>
+                      ) : (
+                        <strong>{app.business_name}</strong>
+                      )}{" "}
+                      · {app.venue_location}, {app.city}
                     </p>
                     <p className="text-xs text-gray-500">
                       📅 {formatEventDateIst(app.event_date)} · {formatTime12h(app.event_start_time)}

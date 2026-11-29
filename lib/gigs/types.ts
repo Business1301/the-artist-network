@@ -26,6 +26,7 @@ export interface BusinessPostedGig {
   business_id: string;
   business_name: string;
   business_verified: boolean;
+  business_partnered: boolean;
   business_suspended: boolean;
   title: string;
   artist_category: string;
@@ -52,9 +53,11 @@ export interface BusinessPostedGig {
 
 export interface ArtistVisibleGig {
   id: string;
-  business_id: string;
+  business_id: string | null;
+  business_slug: string | null;
   business_name: string;
   business_verified: boolean;
+  business_partnered: boolean;
   business_category: string;
   title: string;
   artist_category: string;
@@ -82,6 +85,25 @@ export interface ArtistGigDetail extends ArtistVisibleGig {
   my_business_feedback: string | null;
 }
 
+export type PartnershipStatus =
+  | "none"
+  | "requested"
+  | "approved"
+  | "rejected"
+  | "revoked";
+
+export type AdminBusinessModerationAction =
+  | "verify_business"
+  | "unverify_business"
+  | "suspend_business"
+  | "reinstate_business"
+  | "approve_partnership"
+  | "reject_partnership"
+  | "revoke_partnership";
+
+export const PARTNERSHIP_DISCLAIMER =
+  "Official Partnered Business recognition reflects platform partnership approval. It does not guarantee payment, booking fulfillment, or event outcomes.";
+
 export interface ArtistGigApplicationItem {
   application_id: string;
   gig_id: string;
@@ -98,8 +120,10 @@ export interface ArtistGigApplicationItem {
   application_deadline: string;
   gig_status: GigStatus;
   gig_moderation_status: GigModerationStatus;
+  business_slug: string | null;
   business_name: string;
   business_verified: boolean;
+  business_partnered: boolean;
   business_suspended: boolean;
   pitch_message: string;
   proposed_fee: number | null;
@@ -169,6 +193,7 @@ export interface ActiveBusinessForArtist {
   website_url: string | null;
   instagram_url: string | null;
   is_verified: boolean;
+  is_partner: boolean;
   open_gig_count: number;
   next_gig_date: string | null; // YYYY-MM-DD
 }
@@ -179,7 +204,7 @@ export interface BusinessPublicProfile
   cover_image_url: string | null;
 }
 
-/** Business owner's own dashboard profile & visibility state */
+/** Business owner's own dashboard profile & visibility/partnership state */
 export interface BusinessOwnProfile {
   id: string;
   business_name: string;
@@ -196,10 +221,86 @@ export interface BusinessOwnProfile {
   artist_directory_consented_at: string | null;
   is_verified: boolean;
   verification_status: string;
+  verified_at: string | null;
   is_partner: boolean;
+  partner_status: PartnershipStatus;
+  partner_requested_at: string | null;
+  partner_request_note: string | null;
   partner_opt_in: boolean;
+  partner_opt_in_at: string | null;
+  partner_public_directory_opt_in: boolean;
+  partner_public_directory_opt_in_at: string | null;
+  partner_approved_at: string | null;
+  partner_revoked_at: string | null;
+  partner_decision_reason: string | null;
+  partner_badge_active: boolean;
   account_status: string;
   updated_at: string;
+}
+
+export interface AdminBusinessModerationItem {
+  id: string;
+  slug: string | null;
+  business_name: string;
+  contact_name: string;
+  business_category: string;
+  city: string | null;
+  state: string | null;
+  public_locality: string | null;
+  description: string | null;
+  website_url: string | null;
+  instagram_url: string | null;
+  account_status: string;
+  is_verified: boolean;
+  verification_status: string;
+  verified_at: string | null;
+  is_partner: boolean;
+  partner_status: PartnershipStatus;
+  partner_requested_at: string | null;
+  partner_request_note: string | null;
+  partner_opt_in: boolean;
+  partner_opt_in_at: string | null;
+  partner_public_directory_opt_in: boolean;
+  partner_public_directory_opt_in_at: string | null;
+  partner_approved_at: string | null;
+  partner_revoked_at: string | null;
+  partner_decision_reason: string | null;
+  partner_reviewed_at: string | null;
+  artist_directory_visible: boolean;
+  moderation_notes: string | null;
+  effective_verified: boolean;
+  effective_partner: boolean;
+  open_gig_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminBusinessAuditRecord {
+  id: string;
+  admin_id: string | null;
+  admin_email: string;
+  admin_name: string;
+  target_business_id: string;
+  target_business_name: string;
+  action: AdminBusinessModerationAction;
+  reason: string | null;
+  details: {
+    previous_account_status?: string;
+    new_account_status?: string;
+    previous_verified?: boolean;
+    new_verified?: boolean;
+    previous_verification_status?: string;
+    new_verification_status?: string;
+    previous_is_partner?: boolean;
+    new_is_partner?: boolean;
+    previous_partner_status?: string;
+    new_partner_status?: string;
+    partner_opt_in?: boolean;
+    partner_auto_revoked?: boolean;
+    reason?: string | null;
+    [key: string]: unknown;
+  };
+  created_at: string;
 }
 
 export interface BusinessDirectoryFilterParams {
