@@ -173,7 +173,7 @@ export default function GigFormModal({
     onSuccess(
       res.data,
       "create",
-      res.message || "Gig published live! Registered Artists can now view and apply."
+      res.message || "Gig published live! Verified Artists can now view and apply."
     );
   }
 

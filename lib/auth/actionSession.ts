@@ -1,6 +1,9 @@
 import { ZodError } from "zod";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/server";
-import { getVerifiedUserProfile } from "@/lib/supabase/authCache";
+import {
+  getVerifiedArtistEligibility,
+  getVerifiedUserProfile,
+} from "@/lib/supabase/authCache";
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -66,5 +69,63 @@ export async function requireRoleActionSession(
     authorized: true,
     supabase: session.supabase,
     userId: session.user.id,
+  };
+}
+
+/**
+ * Authoritative verified-Artist Server Action guard for Business Directory,
+ * Business Gigs, and Gig Applications.
+ * Enforces: authenticated + role='artist' + artist_profiles.is_verified=true
+ * + profile_status='published' + not suspended/rejected.
+ */
+export async function requireVerifiedArtistActionSession(): Promise<
+  | {
+      authorized: true;
+      supabase: Awaited<ReturnType<typeof createClient>>;
+      userId: string;
+    }
+  | { authorized: false; error: string }
+> {
+  if (!isSupabaseConfigured()) {
+    return { authorized: false, error: "Database configuration is missing." };
+  }
+
+  const eligibility = await getVerifiedArtistEligibility();
+
+  if (eligibility.viewerState === "unauthenticated" || !eligibility.supabase || !eligibility.userId) {
+    return {
+      authorized: false,
+      error: "Please log in as a verified Artist to continue.",
+    };
+  }
+
+  if (eligibility.viewerState === "non_artist") {
+    return {
+      authorized: false,
+      error:
+        "Access Denied: Business opportunities are exclusively accessible to verified Artist accounts.",
+    };
+  }
+
+  if (eligibility.profileStatus === "suspended") {
+    return {
+      authorized: false,
+      error:
+        "Account Suspended: Suspended artist profiles cannot access Business opportunities or discover Businesses.",
+    };
+  }
+
+  if (eligibility.viewerState !== "verified_artist") {
+    return {
+      authorized: false,
+      error:
+        "Artist Verification Required: Only verified Artists can access Business opportunities and discover Businesses on The Artist Network.",
+    };
+  }
+
+  return {
+    authorized: true,
+    supabase: eligibility.supabase,
+    userId: eligibility.userId,
   };
 }

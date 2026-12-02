@@ -5,6 +5,7 @@ import {
   formatZodErrors,
   isValidUuid,
   requireRoleActionSession,
+  requireVerifiedArtistActionSession,
 } from "@/lib/auth/actionSession";
 import {
   requestBusinessPartnershipSchema,
@@ -38,6 +39,8 @@ function parseDirectoryRpcError(
     msg.includes("Authentication required") ||
     msg.includes("Access Denied") ||
     msg.includes("Action Denied") ||
+    msg.includes("Artist Verification Required") ||
+    msg.includes("Account Suspended") ||
     msg.includes("Invalid input") ||
     msg.includes("Invalid state") ||
     msg.includes("Business profile not found") ||
@@ -56,11 +59,7 @@ function parseDirectoryRpcError(
 export async function getArtistBusinessDirectoryAction(
   filters: BusinessDirectoryFilterParams = {}
 ): Promise<GigActionResult<ActiveBusinessForArtist[]>> {
-  const session = await requireRoleActionSession("artist", {
-    unauthMsg: "Please log in as an Artist to browse registered Businesses.",
-    wrongRoleMsg:
-      "Access Denied: The Business Directory is exclusively accessible to registered Artist accounts.",
-  });
+  const session = await requireVerifiedArtistActionSession();
   if (!session.authorized) {
     return { success: false, error: session.error };
   }
@@ -93,11 +92,7 @@ export async function getArtistBusinessDirectoryAction(
 export async function getArtistBusinessProfileAction(
   slug: string
 ): Promise<GigActionResult<BusinessPublicProfile | null>> {
-  const session = await requireRoleActionSession("artist", {
-    unauthMsg: "Please log in as an Artist to view Business profiles.",
-    wrongRoleMsg:
-      "Access Denied: Business profiles are exclusively visible to registered Artist accounts.",
-  });
+  const session = await requireVerifiedArtistActionSession();
   if (!session.authorized) {
     return { success: false, error: session.error };
   }
@@ -129,11 +124,7 @@ export async function getArtistBusinessProfileAction(
 export async function getArtistBusinessDirectoryGigsAction(
   businessId: string
 ): Promise<GigActionResult<ArtistVisibleGig[]>> {
-  const session = await requireRoleActionSession("artist", {
-    unauthMsg: "Please log in as an Artist to view Business gigs.",
-    wrongRoleMsg:
-      "Access Denied: Business Gigs are exclusively accessible to registered Artist accounts.",
-  });
+  const session = await requireVerifiedArtistActionSession();
   if (!session.authorized) {
     return { success: false, error: session.error };
   }

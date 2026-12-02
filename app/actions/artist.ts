@@ -4,7 +4,10 @@ import { cache } from "react";
 import { isSupabaseConfigured } from "@/lib/supabase/server";
 import { getVerifiedAuthUser, getVerifiedUserProfile } from "@/lib/supabase/authCache";
 import { getCachedPublishedArtistShowcase } from "@/lib/data/artists";
-import { revalidatePublicArtistCatalog } from "@/lib/revalidate/publicCache";
+import {
+  revalidateArtistAccessRoutes,
+  revalidatePublicArtistCatalog,
+} from "@/lib/revalidate/publicCache";
 import { validateInstagramUrl, validateYouTubeUrl } from "@/lib/utils/socialUrls";
 
 export interface ArtistProfileData {
@@ -229,6 +232,7 @@ export async function saveArtistProfile(
   if (savedProfile?.profile_status === "published") {
     revalidatePublicArtistCatalog(savedProfile.slug);
   }
+  revalidateArtistAccessRoutes();
 
   return {
     success: true,
@@ -313,6 +317,7 @@ export async function publishProfile(): Promise<{
   }
 
   revalidatePublicArtistCatalog(profile.slug);
+  revalidateArtistAccessRoutes();
 
   return {
     success: true,
@@ -363,6 +368,7 @@ export async function unpublishProfile(): Promise<{
   }
 
   revalidatePublicArtistCatalog(profile.slug);
+  revalidateArtistAccessRoutes();
 
   return {
     success: true,

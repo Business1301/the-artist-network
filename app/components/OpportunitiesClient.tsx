@@ -5,6 +5,7 @@ import Link from "next/link";
 import type {
   ActiveBusinessForArtist,
   ArtistEligibilityState,
+  ArtistOpportunityViewerState,
   ArtistVisibleGig,
 } from "@/lib/gigs/types";
 import ArtistBusinessGigsBoard from "./gigs/ArtistBusinessGigsBoard";
@@ -108,7 +109,7 @@ const opportunityTypes = [
 
 interface OpportunitiesClientProps {
   initialTab?: "curated" | "business-gigs" | "businesses";
-  viewerState?: "unauthenticated" | "non_artist" | "artist";
+  viewerState?: ArtistOpportunityViewerState;
   viewerRoleLabel?: string;
   initialBusinessGigs?: ArtistVisibleGig[];
   initialEligibility?: ArtistEligibilityState | null;
@@ -148,7 +149,7 @@ export default function OpportunitiesClient({
             Creative Opportunities Board
           </h1>
           <p className="text-gray-600 text-sm sm:text-base leading-relaxed">
-            Discover casting calls and explore live private gig openings posted directly by hospitality venues and businesses for registered Artists.
+            Discover casting calls and explore live private gig openings posted directly by hospitality venues and businesses for verified Artists.
           </p>
         </div>
 
@@ -182,7 +183,7 @@ export default function OpportunitiesClient({
                   : "bg-purple-100 text-purple-800"
               }`}
             >
-              Artist Only
+              Verified Artists
             </span>
           </button>
           <button
@@ -202,7 +203,7 @@ export default function OpportunitiesClient({
                   : "bg-indigo-100 text-indigo-800"
               }`}
             >
-              Artist Only
+              Verified Artists
             </span>
           </button>
           <Link
@@ -233,6 +234,7 @@ export default function OpportunitiesClient({
             viewerState={viewerState}
             viewerRoleLabel={viewerRoleLabel}
             initialBusinesses={initialBusinesses}
+            initialEligibility={initialEligibility}
             initialLoadError={initialBusinessesError}
             loginRedirectPath="/opportunities?tab=businesses"
           />
@@ -335,7 +337,7 @@ export default function OpportunitiesClient({
                 Are you a restaurant, lounge, hotel or event venue?
               </h3>
               <p className="text-purple-200 text-sm max-w-xl mx-auto mb-6">
-                Post live paid gigs directly from your Business Dashboard so registered Artists across India can apply with their portfolios and stage rates.
+                Post live paid gigs directly from your Business Dashboard so verified Artists across India can apply with their portfolios and stage rates.
               </p>
               <Link
                 href="/dashboard/restaurant"

@@ -7,12 +7,13 @@ import Navbar from "@/app/components/Navbar";
 import Footer from "@/app/components/Footer";
 import { AuthNavbar, AuthFooter } from "@/app/components/AuthShellWrappers";
 import { DashboardPanelSkeleton } from "@/app/components/RouteSkeletons";
-import { getCurrentUser } from "@/app/auth/actions";
+import { getVerifiedArtistEligibility } from "@/lib/supabase/authCache";
 import {
   getArtistBusinessDirectoryGigsAction,
   getArtistBusinessProfileAction,
 } from "@/app/actions/businessDirectory";
 import { getArtistEligibilityAction } from "@/app/actions/businessGigs";
+import ArtistVerificationRequiredCard from "@/app/components/artist/ArtistVerificationRequiredCard";
 import {
   BUSINESS_CATEGORY_LABELS,
   type ArtistEligibilityState,
@@ -36,15 +37,14 @@ async function BusinessPublicProfileContent({
   params: Promise<{ slug: string }>;
 }) {
   await connection();
-  const [{ slug }, currentUser] = await Promise.all([params, getCurrentUser()]);
+  const [{ slug }, authEligibility] = await Promise.all([
+    params,
+    getVerifiedArtistEligibility(),
+  ]);
 
-  const viewerState: "unauthenticated" | "non_artist" | "artist" = !currentUser
-    ? "unauthenticated"
-    : currentUser.role === "artist"
-    ? "artist"
-    : "non_artist";
+  const viewerState = authEligibility.viewerState;
 
-  if (viewerState !== "artist") {
+  if (viewerState === "unauthenticated" || viewerState === "non_artist") {
     return (
       <main className="min-h-screen bg-gray-50 pt-24 pb-20">
         <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -54,11 +54,11 @@ async function BusinessPublicProfileContent({
             </div>
             <h1 className="text-xl sm:text-2xl font-extrabold text-gray-900">
               {viewerState === "unauthenticated"
-                ? "Please log in as an Artist to view Business profiles."
-                : "Artist-Only Business Profile"}
+                ? "Please log in as a Verified Artist to view Business profiles."
+                : "Verified Artist-Only Business Profile"}
             </h1>
             <p className="text-xs sm:text-sm text-gray-600 max-w-md mx-auto leading-relaxed">
-              Business profile details and open gigs are accessible exclusively to registered Artist accounts.
+              Business profile details and open gigs are accessible exclusively to admin-verified, published Artist accounts.
             </p>
             {viewerState === "unauthenticated" && (
               <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
@@ -79,6 +79,27 @@ async function BusinessPublicProfileContent({
               </div>
             )}
           </section>
+        </div>
+      </main>
+    );
+  }
+
+  if (viewerState === "unverified_artist") {
+    return (
+      <main className="min-h-screen bg-gray-50 pt-24 pb-20">
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="mb-6">
+            <Link
+              href="/opportunities"
+              className="text-xs font-semibold text-purple-600 hover:text-purple-800"
+            >
+              ← Back to Opportunities
+            </Link>
+          </div>
+          <ArtistVerificationRequiredCard
+            profileStatus={authEligibility.profileStatus}
+            isVerified={authEligibility.isVerified}
+          />
         </div>
       </main>
     );
@@ -243,7 +264,7 @@ async function BusinessPublicProfileContent({
             </div>
           ) : (
             <ArtistBusinessGigsBoard
-              viewerState="artist"
+              viewerState="verified_artist"
               initialGigs={openGigs}
               initialEligibility={eligibility}
               loginRedirectPath={`/opportunities/businesses/${slug}`}

@@ -431,8 +431,16 @@ export function sanitizeHttpsUrl(rawUrl: string | null | undefined): string | nu
   }
 }
 
+export type ArtistOpportunityViewerState =
+  | "unauthenticated"
+  | "non_artist"
+  | "unverified_artist"
+  | "verified_artist";
+
 export interface ArtistEligibilityState {
   canApply: boolean;
+  canDiscoverBusinesses?: boolean;
+  isVerified?: boolean;
   profileStatus: string | null;
   message?: string;
 }

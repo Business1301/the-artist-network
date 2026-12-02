@@ -8,11 +8,12 @@ import { AuthNavbar, AuthFooter } from "@/app/components/AuthShellWrappers";
 import ArtistBusinessGigsBoard from "@/app/components/gigs/ArtistBusinessGigsBoard";
 import ArtistGigDetailClient from "@/app/components/gigs/ArtistGigDetailClient";
 import { DashboardPanelSkeleton } from "@/app/components/RouteSkeletons";
-import { getCurrentUser } from "@/app/auth/actions";
+import { getVerifiedArtistEligibility } from "@/lib/supabase/authCache";
 import {
   getArtistBusinessGigDetailAction,
   getArtistEligibilityAction,
 } from "@/app/actions/businessGigs";
+import ArtistVerificationRequiredCard from "@/app/components/artist/ArtistVerificationRequiredCard";
 
 export const instant = false;
 
@@ -29,10 +30,13 @@ async function BusinessGigDetailLoader({
   params: Promise<{ id: string }>;
 }) {
   await connection();
-  const [currentUser, { id }] = await Promise.all([getCurrentUser(), params]);
+  const [authEligibility, { id }] = await Promise.all([
+    getVerifiedArtistEligibility(),
+    params,
+  ]);
 
-  // Fail closed BEFORE checking gig existence (no UUID oracle for anon/non-artists)
-  if (!currentUser) {
+  // Fail closed BEFORE checking gig existence (no UUID oracle for anon, non-artists, or unverified artists)
+  if (authEligibility.viewerState === "unauthenticated") {
     return (
       <main className="min-h-screen bg-gray-50 pt-24 pb-20">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -45,13 +49,35 @@ async function BusinessGigDetailLoader({
     );
   }
 
-  if (currentUser.role !== "artist") {
+  if (authEligibility.viewerState === "non_artist") {
     return (
       <main className="min-h-screen bg-gray-50 pt-24 pb-20">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
           <ArtistBusinessGigsBoard
             viewerState="non_artist"
-            viewerRoleLabel={currentUser.role}
+            viewerRoleLabel={authEligibility.role ?? undefined}
+          />
+        </div>
+      </main>
+    );
+  }
+
+  if (authEligibility.viewerState === "unverified_artist") {
+    return (
+      <main className="min-h-screen bg-gray-50 pt-24 pb-20">
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="mb-6">
+            <Link
+              href="/opportunities"
+              className="text-xs font-semibold text-purple-600 hover:text-purple-800"
+            >
+              ← Back to Opportunities
+            </Link>
+          </div>
+          <ArtistVerificationRequiredCard
+            profileStatus={authEligibility.profileStatus}
+            isVerified={authEligibility.isVerified}
+            showPreserveApplicationsNote
           />
         </div>
       </main>

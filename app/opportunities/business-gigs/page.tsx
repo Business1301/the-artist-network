@@ -7,7 +7,7 @@ import Footer from "@/app/components/Footer";
 import { AuthNavbar, AuthFooter } from "@/app/components/AuthShellWrappers";
 import ArtistBusinessGigsBoard from "@/app/components/gigs/ArtistBusinessGigsBoard";
 import { DirectoryCardsSkeleton } from "@/app/components/RouteSkeletons";
-import { getCurrentUser } from "@/app/auth/actions";
+import { getVerifiedArtistEligibility } from "@/lib/supabase/authCache";
 import {
   getArtistBusinessGigsAction,
   getArtistEligibilityAction,
@@ -17,27 +17,30 @@ import type { ArtistEligibilityState, ArtistVisibleGig } from "@/lib/gigs/types"
 export const instant = false;
 
 export const metadata: Metadata = {
-  title: "Business Gigs for Artists | The Artist Network",
-  description: "Artist-only live gig board from restaurants, hospitality venues, and event businesses.",
+  title: "Business Gigs for Verified Artists | The Artist Network",
+  description: "Verified Artist-only live gig board from restaurants, hospitality venues, and event businesses.",
   robots: { index: false, follow: false },
 };
 
 async function BusinessGigsBoardLoader() {
   await connection();
-  const currentUser = await getCurrentUser();
-
-  const viewerState: "unauthenticated" | "non_artist" | "artist" = !currentUser
-    ? "unauthenticated"
-    : currentUser.role === "artist"
-      ? "artist"
-      : "non_artist";
+  const authEligibility = await getVerifiedArtistEligibility();
+  const viewerState = authEligibility.viewerState;
 
   let initialGigs: ArtistVisibleGig[] = [];
-  let initialEligibility: ArtistEligibilityState | null = null;
+  let initialEligibility: ArtistEligibilityState | null =
+    viewerState === "unverified_artist" || viewerState === "verified_artist"
+      ? {
+          canApply: authEligibility.canAccessBusinessOpportunities,
+          canDiscoverBusinesses: authEligibility.canAccessBusinessOpportunities,
+          isVerified: authEligibility.isVerified,
+          profileStatus: authEligibility.profileStatus,
+        }
+      : null;
   let loadError: string | null = null;
 
-  // Strictly block gig data fetches unless verified DB role === "artist"
-  if (viewerState === "artist") {
+  // Strictly block gig data fetches unless verified DB role === "artist" AND is_verified AND published
+  if (viewerState === "verified_artist") {
     const [gigsRes, eligRes] = await Promise.all([
       getArtistBusinessGigsAction({}),
       getArtistEligibilityAction(),
@@ -55,7 +58,7 @@ async function BusinessGigsBoardLoader() {
   return (
     <ArtistBusinessGigsBoard
       viewerState={viewerState}
-      viewerRoleLabel={currentUser?.role}
+      viewerRoleLabel={authEligibility.role ?? undefined}
       initialGigs={initialGigs}
       initialEligibility={initialEligibility}
       initialLoadError={loadError}
@@ -85,7 +88,7 @@ export default function BusinessGigsPage() {
                   Business Gigs
                 </h1>
                 <span className="text-[11px] font-bold uppercase tracking-wider px-3 py-1 rounded-full bg-purple-100 text-purple-800 border border-purple-200">
-                  Artist Only
+                  Verified Artists Only
                 </span>
               </div>
               <p className="text-xs sm:text-sm text-gray-600 mt-1.5">

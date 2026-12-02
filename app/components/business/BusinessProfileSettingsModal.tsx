@@ -112,7 +112,7 @@ export default function BusinessProfileSettingsModal({
               Business Profile &amp; Directory Visibility
             </h2>
             <p className="text-xs text-gray-500 mt-0.5">
-              Update your public venue/organization details and control whether registered Artists can discover your Business in the Artist-only Directory.
+              Update your public venue/organization details and control whether verified Artists can discover your Business in the Business Directory.
             </p>
           </div>
           <button

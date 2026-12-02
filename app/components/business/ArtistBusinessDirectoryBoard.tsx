@@ -4,9 +4,12 @@ import { useState, useCallback } from "react";
 import Link from "next/link";
 import SafeOptimizedImage from "@/app/components/SafeOptimizedImage";
 import BusinessTrustBadges from "@/app/components/business/BusinessTrustBadges";
+import ArtistVerificationRequiredCard from "@/app/components/artist/ArtistVerificationRequiredCard";
 import {
   BUSINESS_CATEGORY_LABELS,
   type ActiveBusinessForArtist,
+  type ArtistEligibilityState,
+  type ArtistOpportunityViewerState,
   type BusinessDirectoryFilterParams,
   sanitizeHttpsUrl,
 } from "@/lib/gigs/types";
@@ -15,9 +18,10 @@ import { getArtistBusinessDirectoryAction } from "@/app/actions/businessDirector
 const BUSINESS_CATEGORIES = Object.entries(BUSINESS_CATEGORY_LABELS);
 
 interface ArtistBusinessDirectoryBoardProps {
-  viewerState: "unauthenticated" | "non_artist" | "artist";
+  viewerState: ArtistOpportunityViewerState;
   viewerRoleLabel?: string;
   initialBusinesses?: ActiveBusinessForArtist[];
+  initialEligibility?: ArtistEligibilityState | null;
   initialLoadError?: string | null;
   loginRedirectPath?: string;
 }
@@ -26,6 +30,7 @@ export default function ArtistBusinessDirectoryBoard({
   viewerState,
   viewerRoleLabel,
   initialBusinesses = [],
+  initialEligibility = null,
   initialLoadError = null,
   loginRedirectPath = "/opportunities/businesses",
 }: ArtistBusinessDirectoryBoardProps) {
@@ -82,7 +87,7 @@ export default function ArtistBusinessDirectoryBoard({
             Please log in as an Artist to browse Businesses.
           </h2>
           <p className="text-xs sm:text-sm text-gray-500 max-w-md mx-auto leading-relaxed">
-            The Artist-only Business Directory lets registered Artists discover venues, lounges, cafés, and event businesses — even before they post gigs.
+            The Artist-only Business Directory lets verified Artists discover venues, lounges, cafés, and event businesses — even before they post gigs.
           </p>
         </div>
         <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
@@ -113,7 +118,7 @@ export default function ArtistBusinessDirectoryBoard({
           Artist-Only Business Directory
         </h2>
         <p className="text-xs sm:text-sm text-gray-600 max-w-lg mx-auto leading-relaxed">
-          The Business Directory is accessible exclusively to registered Artist accounts. You are currently signed in with{" "}
+          The Business Directory is accessible exclusively to verified Artist accounts. You are currently signed in with{" "}
           <strong>
             {viewerRoleLabel === "business"
               ? "a Business account"
@@ -134,6 +139,15 @@ export default function ArtistBusinessDirectoryBoard({
           </div>
         )}
       </section>
+    );
+  }
+
+  if (viewerState === "unverified_artist") {
+    return (
+      <ArtistVerificationRequiredCard
+        profileStatus={initialEligibility?.profileStatus}
+        isVerified={initialEligibility?.isVerified}
+      />
     );
   }
 

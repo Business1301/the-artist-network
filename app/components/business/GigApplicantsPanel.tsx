@@ -241,7 +241,7 @@ export default function GigApplicantsPanel({
           </p>
           <p className="text-[11px] text-gray-500">
             {applicants.length === 0
-              ? "Registered Artists viewing Opportunities → Business Gigs can apply until your application deadline."
+              ? "Verified Artists viewing Opportunities → Business Gigs can apply until your application deadline."
               : "Switch tabs above to inspect other applicant statuses."}
           </p>
         </div>

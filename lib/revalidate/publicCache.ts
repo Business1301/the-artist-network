@@ -13,3 +13,17 @@ export function revalidatePublicArtistCatalog(slug?: string | null) {
     revalidatePath(`/artists/${slug.trim()}`);
   }
 }
+
+/**
+ * Immediately revalidates Artist workspace and Business discovery/gig routes
+ * when an Artist's verification or publication/suspension status changes.
+ */
+export function revalidateArtistAccessRoutes() {
+  revalidatePath("/dashboard/artist");
+  revalidatePath("/dashboard/artist/edit");
+  revalidatePath("/opportunities");
+  revalidatePath("/opportunities/businesses");
+  revalidatePath("/opportunities/businesses/[slug]", "page");
+  revalidatePath("/opportunities/business-gigs");
+  revalidatePath("/opportunities/business-gigs/[id]", "page");
+}

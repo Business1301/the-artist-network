@@ -8,6 +8,7 @@ import { BookingEnquiryWithDetails } from "@/lib/enquiries/types";
 import type { ArtistGigApplicationItem } from "@/lib/gigs/types";
 import ArtistEnquiriesInbox from "@/app/components/ArtistEnquiriesInbox";
 import ArtistGigApplicationsPanel from "@/app/components/artist/ArtistGigApplicationsPanel";
+import ArtistVerificationRequiredCard from "@/app/components/artist/ArtistVerificationRequiredCard";
 import SafeOptimizedImage from "@/app/components/SafeOptimizedImage";
 
 interface ArtistDashboardClientProps {
@@ -16,6 +17,7 @@ interface ArtistDashboardClientProps {
   initialPortfolio: PortfolioItemData[];
   initialEnquiries: BookingEnquiryWithDetails[];
   initialGigApplications: ArtistGigApplicationItem[];
+  canAccessBusinessOpportunities?: boolean;
 }
 
 // Completeness field definitions — each has a key, label, weight, and check function
@@ -43,6 +45,7 @@ export default function ArtistDashboardClient({
   initialPortfolio,
   initialEnquiries,
   initialGigApplications,
+  canAccessBusinessOpportunities,
 }: ArtistDashboardClientProps) {
   const [activeTab, setActiveTab] = useState<
     "overview" | "portfolio" | "enquiries" | "applications"
@@ -57,6 +60,14 @@ export default function ArtistDashboardClient({
   const [gigApplications, setGigApplications] = useState<ArtistGigApplicationItem[]>(
     initialGigApplications
   );
+
+  const isVerifiedArtistEligible =
+    canAccessBusinessOpportunities ??
+    Boolean(
+      profile &&
+        profile.is_verified === true &&
+        profile.profile_status === "published"
+    );
 
   // Calculate real completion score (0 to 100%) based strictly on completed fields
   const getCompleteness = () => {
@@ -118,7 +129,10 @@ export default function ArtistDashboardClient({
 
         {/* FIRST TIME ONBOARDING CALLOUT (if profile not yet created) */}
         {!profile ? (
-          <div className="mb-8 p-6 sm:p-8 rounded-3xl bg-gradient-to-r from-purple-900 via-indigo-900 to-purple-950 text-white shadow-xl">
+          <div
+            id="verification-status"
+            className="mb-8 p-6 sm:p-8 rounded-3xl bg-gradient-to-r from-purple-900 via-indigo-900 to-purple-950 text-white shadow-xl"
+          >
             <div className="max-w-2xl">
               <span className="px-3 py-1 rounded-full text-xs font-bold bg-white/20 text-purple-200 uppercase tracking-wider inline-block mb-3">
                 🎨 Onboarding Step 1 of 2
@@ -228,6 +242,7 @@ export default function ArtistDashboardClient({
                       </span>
                     {profile.is_verified ? (
                       <span
+                        id="verification-status"
                         className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-300"
                         title="Your profile is officially verified by platform administration."
                       >
@@ -238,6 +253,7 @@ export default function ArtistDashboardClient({
                       </span>
                     ) : (
                       <span
+                        id="verification-status"
                         className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-zinc-100 text-zinc-700 border border-zinc-200"
                         title="Your profile is published as a community artist. Administrative verification is granted by the platform team."
                       >
@@ -346,26 +362,35 @@ export default function ArtistDashboardClient({
           >
             <div className="flex items-center justify-between mb-1">
               <span className="text-xs font-medium text-gray-500">Gig Applications</span>
-              {gigApplications.some((a) => a.application_status === "shortlisted") && (
-                <span className="px-1.5 py-0.2 rounded-full text-[10px] font-black bg-emerald-600 text-white">
-                  Shortlisted
+              {isVerifiedArtistEligible &&
+                gigApplications.some((a) => a.application_status === "shortlisted") && (
+                  <span className="px-1.5 py-0.2 rounded-full text-[10px] font-black bg-emerald-600 text-white">
+                    Shortlisted
+                  </span>
+                )}
+            </div>
+            {isVerifiedArtistEligible ? (
+              <div className="flex items-baseline gap-2">
+                <span className="text-2xl sm:text-3xl font-extrabold text-gray-900 group-hover:text-purple-600 transition-colors">
+                  {
+                    gigApplications.filter(
+                      (a) =>
+                        a.application_status === "submitted" ||
+                        a.application_status === "shortlisted"
+                    ).length
+                  }
                 </span>
-              )}
-            </div>
-            <div className="flex items-baseline gap-2">
-              <span className="text-2xl sm:text-3xl font-extrabold text-gray-900 group-hover:text-purple-600 transition-colors">
-                {
-                  gigApplications.filter(
-                    (a) =>
-                      a.application_status === "submitted" ||
-                      a.application_status === "shortlisted"
-                  ).length
-                }
-              </span>
-              <span className="text-[11px] font-semibold text-purple-600">
-                of {gigApplications.length} applied
-              </span>
-            </div>
+                <span className="text-[11px] font-semibold text-purple-600">
+                  of {gigApplications.length} applied
+                </span>
+              </div>
+            ) : (
+              <div className="flex items-baseline gap-2">
+                <span className="text-xs sm:text-sm font-extrabold text-amber-700">
+                  Verification Required
+                </span>
+              </div>
+            )}
           </div>
 
           {/* 3. Portfolio Items */}
@@ -430,7 +455,7 @@ export default function ArtistDashboardClient({
             }`}
           >
             <span>Gig Applications</span>
-            {gigApplications.length > 0 && (
+            {isVerifiedArtistEligible && gigApplications.length > 0 && (
               <span className="px-1.5 py-0.2 rounded-full text-[10px] font-extrabold bg-purple-100 text-purple-700">
                 {gigApplications.length}
               </span>
@@ -619,9 +644,9 @@ export default function ArtistDashboardClient({
               )}
             </div>
 
-            {/* Business Gigs & Applications — Live */}
-            <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm hover:border-purple-200 transition-all">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
+            {/* Business Gigs & Applications — Restricted to Admin-Verified Artists */}
+            <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm hover:border-purple-200 transition-all space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-xl bg-purple-50 flex items-center justify-center text-lg">
                     🎤
@@ -630,37 +655,48 @@ export default function ArtistDashboardClient({
                     <div className="flex items-center gap-2">
                       <h3 className="text-sm font-bold text-gray-900">Business Discovery &amp; Gigs Board</h3>
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200">
-                        Artist Only
+                        Verified Artists Only
                       </span>
                     </div>
                     <p className="text-[11px] text-gray-500 mt-0.5">
-                      Browse registered businesses, explore open venue gigs, and track your applications
+                      Browse verified businesses, explore open venue gigs, and track your applications
                     </p>
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab("applications")}
-                    className="px-4 py-2 rounded-xl border border-gray-200 hover:bg-gray-50 text-gray-700 text-xs font-semibold transition-colors cursor-pointer"
-                  >
-                    My Applications ({gigApplications.length})
-                  </button>
-                  <Link
-                    href="/opportunities/businesses"
-                    className="px-4 py-2 rounded-xl border border-purple-200 bg-purple-50 hover:bg-purple-100 text-purple-700 text-xs font-bold transition-colors"
-                  >
-                    Browse Businesses →
-                  </Link>
-                  <Link
-                    href="/opportunities/business-gigs"
-                    className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold transition-colors"
-                  >
-                    Browse Gigs →
-                  </Link>
-                </div>
+                {isVerifiedArtistEligible && (
+                  <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("applications")}
+                      className="px-4 py-2 rounded-xl border border-gray-200 hover:bg-gray-50 text-gray-700 text-xs font-semibold transition-colors cursor-pointer"
+                    >
+                      My Applications ({gigApplications.length})
+                    </button>
+                    <Link
+                      href="/opportunities/businesses"
+                      className="px-4 py-2 rounded-xl border border-purple-200 bg-purple-50 hover:bg-purple-100 text-purple-700 text-xs font-bold transition-colors"
+                    >
+                      Browse Businesses →
+                    </Link>
+                    <Link
+                      href="/opportunities/business-gigs"
+                      className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold transition-colors"
+                    >
+                      Browse Gigs →
+                    </Link>
+                  </div>
+                )}
               </div>
+
+              {!isVerifiedArtistEligible && (
+                <ArtistVerificationRequiredCard
+                  compact
+                  profileStatus={profile?.profile_status ?? null}
+                  isVerified={profile?.is_verified ?? false}
+                  showPreserveApplicationsNote
+                />
+              )}
             </div>
 
             {/* Gig Schedule & Calendar — Live */}
@@ -764,12 +800,19 @@ export default function ArtistDashboardClient({
         )}
 
         {/* TAB 4: Business Gig Applications */}
-        {activeTab === "applications" && (
-          <ArtistGigApplicationsPanel
-            initialApplications={gigApplications}
-            onCountChange={(apps) => setGigApplications(apps)}
-          />
-        )}
+        {activeTab === "applications" &&
+          (isVerifiedArtistEligible ? (
+            <ArtistGigApplicationsPanel
+              initialApplications={gigApplications}
+              onCountChange={(apps) => setGigApplications(apps)}
+            />
+          ) : (
+            <ArtistVerificationRequiredCard
+              profileStatus={profile?.profile_status ?? null}
+              isVerified={profile?.is_verified ?? false}
+              showPreserveApplicationsNote
+            />
+          ))}
       </div>
     </main>
   );

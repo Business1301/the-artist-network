@@ -5,7 +5,9 @@ import {
   formatZodErrors,
   isValidUuid,
   requireRoleActionSession,
+  requireVerifiedArtistActionSession,
 } from "@/lib/auth/actionSession";
+import { getVerifiedArtistEligibility } from "@/lib/supabase/authCache";
 import type {
   ArtistEligibilityState,
   ArtistGigApplicationItem,
@@ -37,6 +39,7 @@ function parseGigRpcError(
   const knownPrefixes = [
     "Authentication required",
     "Access Denied",
+    "Artist Verification Required",
     "Invalid ",
     "Missing ",
     "Active Gig Limit Reached",
@@ -125,7 +128,7 @@ export async function createBusinessGigAction(
   revalidateGigPaths(gigId);
   return {
     success: true,
-    message: "Gig published live! Registered Artists can now view and apply.",
+    message: "Gig published live! Verified Artists can now view and apply.",
     data: gigId,
   };
 }
@@ -321,32 +324,40 @@ export async function reviewGigApplicationAction(
 export async function getArtistEligibilityAction(): Promise<
   GigActionResult<ArtistEligibilityState>
 > {
-  const session = await requireRoleActionSession("artist");
-  if (!session.authorized) {
-    return { success: false, error: session.error };
+  const eligibility = await getVerifiedArtistEligibility();
+  if (eligibility.viewerState === "unauthenticated") {
+    return { success: false, error: "Please log in as a verified Artist to continue." };
   }
-
-  const { data: ap } = await session.supabase
-    .from("artist_profiles")
-    .select("profile_status")
-    .eq("id", session.userId)
-    .maybeSingle();
-
-  const status = ap?.profile_status ?? null;
-  if (status === "published") {
+  if (eligibility.viewerState === "non_artist") {
     return {
-      success: true,
-      data: { canApply: true, profileStatus: "published" },
+      success: false,
+      error:
+        "Access Denied: Business opportunities are exclusively accessible to verified Artist accounts.",
     };
   }
-  if (status === "suspended") {
+
+  if (eligibility.canAccessBusinessOpportunities) {
+    return {
+      success: true,
+      data: {
+        canApply: true,
+        canDiscoverBusinesses: true,
+        isVerified: true,
+        profileStatus: "published",
+      },
+    };
+  }
+
+  if (eligibility.profileStatus === "suspended") {
     return {
       success: true,
       data: {
         canApply: false,
+        canDiscoverBusinesses: false,
+        isVerified: false,
         profileStatus: "suspended",
         message:
-          "Your artist profile is suspended and cannot submit gig applications. Contact support if needed.",
+          "Your artist profile is suspended and cannot access Business opportunities or discover Businesses.",
       },
     };
   }
@@ -355,9 +366,11 @@ export async function getArtistEligibilityAction(): Promise<
     success: true,
     data: {
       canApply: false,
-      profileStatus: status,
+      canDiscoverBusinesses: false,
+      isVerified: eligibility.isVerified,
+      profileStatus: eligibility.profileStatus,
       message:
-        "Complete and publish your Artist Profile before applying so hiring venues can inspect your stage work. Identity verification is optional.",
+        "Only verified Artists can access Business opportunities and discover Businesses on The Artist Network.",
     },
   };
 }
@@ -365,7 +378,7 @@ export async function getArtistEligibilityAction(): Promise<
 export async function getArtistBusinessGigsAction(
   filters: GigFilterParams = {}
 ): Promise<GigActionResult<ArtistVisibleGig[]>> {
-  const session = await requireRoleActionSession("artist");
+  const session = await requireVerifiedArtistActionSession();
   if (!session.authorized) {
     return { success: false, error: session.error };
   }
@@ -402,7 +415,7 @@ export async function getArtistBusinessGigsAction(
 export async function getArtistBusinessGigDetailAction(
   gigId: string
 ): Promise<GigActionResult<ArtistGigDetail | null>> {
-  const session = await requireRoleActionSession("artist");
+  const session = await requireVerifiedArtistActionSession();
   if (!session.authorized) {
     return { success: false, error: session.error };
   }
@@ -433,7 +446,7 @@ export async function getArtistBusinessGigDetailAction(
 export async function submitGigApplicationAction(
   input: SubmitGigApplicationInput
 ): Promise<GigActionResult<string>> {
-  const session = await requireRoleActionSession("artist");
+  const session = await requireVerifiedArtistActionSession();
   if (!session.authorized) {
     return { success: false, error: session.error };
   }
@@ -471,7 +484,7 @@ export async function submitGigApplicationAction(
 export async function withdrawGigApplicationAction(
   applicationId: string
 ): Promise<GigActionResult<boolean>> {
-  const session = await requireRoleActionSession("artist");
+  const session = await requireVerifiedArtistActionSession();
   if (!session.authorized) {
     return { success: false, error: session.error };
   }
@@ -502,7 +515,7 @@ export async function withdrawGigApplicationAction(
 export async function getArtistGigApplicationsAction(): Promise<
   GigActionResult<ArtistGigApplicationItem[]>
 > {
-  const session = await requireRoleActionSession("artist");
+  const session = await requireVerifiedArtistActionSession();
   if (!session.authorized) {
     return { success: false, error: session.error };
   }

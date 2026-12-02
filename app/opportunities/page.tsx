@@ -6,7 +6,7 @@ import Footer from "../components/Footer";
 import { AuthNavbar, AuthFooter } from "../components/AuthShellWrappers";
 import OpportunitiesClient from "../components/OpportunitiesClient";
 import { DashboardPanelSkeleton } from "../components/RouteSkeletons";
-import { getCurrentUser } from "@/app/auth/actions";
+import { getVerifiedArtistEligibility } from "@/lib/supabase/authCache";
 import {
   getArtistBusinessGigsAction,
   getArtistEligibilityAction,
@@ -15,6 +15,7 @@ import { getArtistBusinessDirectoryAction } from "@/app/actions/businessDirector
 import type {
   ActiveBusinessForArtist,
   ArtistEligibilityState,
+  ArtistOpportunityViewerState,
   ArtistVisibleGig,
 } from "@/lib/gigs/types";
 
@@ -32,7 +33,10 @@ async function OpportunitiesContent({
   searchParams: Promise<{ tab?: string }>;
 }) {
   await connection();
-  const [currentUser, sp] = await Promise.all([getCurrentUser(), searchParams]);
+  const [authEligibility, sp] = await Promise.all([
+    getVerifiedArtistEligibility(),
+    searchParams,
+  ]);
 
   const initialTab: "curated" | "business-gigs" | "businesses" =
     sp?.tab === "business-gigs"
@@ -41,20 +45,24 @@ async function OpportunitiesContent({
       ? "businesses"
       : "curated";
 
-  const viewerState: "unauthenticated" | "non_artist" | "artist" = !currentUser
-    ? "unauthenticated"
-    : currentUser.role === "artist"
-    ? "artist"
-    : "non_artist";
+  const viewerState: ArtistOpportunityViewerState = authEligibility.viewerState;
 
   let initialBusinessGigs: ArtistVisibleGig[] = [];
-  let initialEligibility: ArtistEligibilityState | null = null;
+  let initialEligibility: ArtistEligibilityState | null =
+    viewerState === "unverified_artist" || viewerState === "verified_artist"
+      ? {
+          canApply: authEligibility.canAccessBusinessOpportunities,
+          canDiscoverBusinesses: authEligibility.canAccessBusinessOpportunities,
+          isVerified: authEligibility.isVerified,
+          profileStatus: authEligibility.profileStatus,
+        }
+      : null;
   let initialGigsError: string | null = null;
   let initialBusinesses: ActiveBusinessForArtist[] = [];
   let initialBusinessesError: string | null = null;
 
-  // Strictly fetch private Business Gigs & Business Directory ONLY when DB-verified role === "artist"
-  if (viewerState === "artist") {
+  // Strictly fetch private Business Gigs & Business Directory ONLY when DB-verified Artist eligibility passes
+  if (viewerState === "verified_artist") {
     const [gigsRes, eligRes, dirRes] = await Promise.all([
       getArtistBusinessGigsAction({}),
       getArtistEligibilityAction(),
@@ -80,7 +88,7 @@ async function OpportunitiesContent({
     <OpportunitiesClient
       initialTab={initialTab}
       viewerState={viewerState}
-      viewerRoleLabel={currentUser?.role}
+      viewerRoleLabel={authEligibility.role ?? undefined}
       initialBusinessGigs={initialBusinessGigs}
       initialEligibility={initialEligibility}
       initialGigsError={initialGigsError}

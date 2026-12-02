@@ -132,11 +132,11 @@ export default function GigApplicationModal({
         {isIneligible ? (
           <div className="p-5 rounded-2xl bg-amber-50 border border-amber-200 space-y-3 text-xs">
             <h3 className="font-bold text-amber-900 text-sm">
-              Artist Profile Publication Required Before Applying
+              Artist Verification Required
             </h3>
             <p className="text-amber-800 leading-relaxed">
               {eligibility.message ||
-                "Complete and publish your Artist Profile before applying so hiring venues can inspect your stage work. Identity verification is optional."}
+                "Only verified Artists can access Business opportunities and discover Businesses on The Artist Network."}
             </p>
             <div className="flex flex-wrap items-center gap-3 pt-1">
               {eligibility.profileStatus !== "suspended" && (
@@ -144,13 +144,19 @@ export default function GigApplicationModal({
                   href="/dashboard/artist/edit"
                   className="px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold shadow-xs"
                 >
-                  Complete &amp; Publish Artist Profile →
+                  Complete Artist Profile →
                 </Link>
               )}
+              <Link
+                href="/dashboard/artist#verification-status"
+                className="px-4 py-2.5 rounded-xl border border-amber-300 bg-white text-amber-900 font-semibold hover:bg-amber-100"
+              >
+                View Verification Status
+              </Link>
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-2.5 rounded-xl border border-amber-300 bg-white text-amber-900 font-semibold hover:bg-amber-100 cursor-pointer"
+                className="px-4 py-2.5 rounded-xl border border-gray-200 bg-white text-gray-700 font-semibold hover:bg-gray-50 cursor-pointer"
               >
                 Close
               </button>

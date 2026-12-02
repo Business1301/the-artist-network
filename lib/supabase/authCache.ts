@@ -19,6 +19,22 @@ export interface VerifiedSessionContext {
   profile: VerifiedProfileRecord;
 }
 
+export type ArtistOpportunityViewerState =
+  | "unauthenticated"
+  | "non_artist"
+  | "unverified_artist"
+  | "verified_artist";
+
+export interface VerifiedArtistEligibilityContext {
+  viewerState: ArtistOpportunityViewerState;
+  role: string | null;
+  userId: string | null;
+  supabase: Awaited<ReturnType<typeof createClient>> | null;
+  profileStatus: string | null;
+  isVerified: boolean;
+  canAccessBusinessOpportunities: boolean;
+}
+
 const AUTH_GET_USER_TIMEOUT_MS = 4000;
 
 export function isSupabaseAuthCookieName(name: string): boolean {
@@ -161,3 +177,78 @@ export async function requireRoleSessionOrRedirect<R extends AppRole>(
     role: expectedRole,
   };
 }
+
+/**
+ * Per-request memoized (`React.cache`) authoritative Artist verification check.
+ * Enforces all 5 conditions for Business Directory, Business Gigs, and Applications:
+ *   1. Authenticated user (`auth.getUser()`)
+ *   2. `public.profiles.role = 'artist'`
+ *   3. `public.artist_profiles.is_verified = true`
+ *   4. `public.artist_profiles.profile_status = 'published'`
+ *   5. Account is not suspended or rejected
+ * Never cached across requests so Admin verification/revocation takes effect immediately.
+ */
+export const getVerifiedArtistEligibility = cache(
+  async (): Promise<VerifiedArtistEligibilityContext> => {
+    const verified = await getVerifiedUserProfile();
+    if (!verified) {
+      return {
+        viewerState: "unauthenticated",
+        role: null,
+        userId: null,
+        supabase: null,
+        profileStatus: null,
+        isVerified: false,
+        canAccessBusinessOpportunities: false,
+      };
+    }
+
+    if (verified.profile.role !== "artist") {
+      return {
+        viewerState: "non_artist",
+        role: verified.profile.role,
+        userId: verified.user.id,
+        supabase: verified.supabase,
+        profileStatus: null,
+        isVerified: false,
+        canAccessBusinessOpportunities: false,
+      };
+    }
+
+    const { data: ap, error } = await verified.supabase
+      .from("artist_profiles")
+      .select("profile_status, is_verified")
+      .eq("id", verified.user.id)
+      .maybeSingle();
+
+    if (error || !ap) {
+      return {
+        viewerState: "unverified_artist",
+        role: "artist",
+        userId: verified.user.id,
+        supabase: verified.supabase,
+        profileStatus: null,
+        isVerified: false,
+        canAccessBusinessOpportunities: false,
+      };
+    }
+
+    const profileStatus = ap.profile_status ?? null;
+    const isVerified = ap.is_verified === true;
+    const isPublishedActive =
+      profileStatus === "published" &&
+      profileStatus !== "suspended" &&
+      profileStatus !== "rejected";
+    const eligible = isVerified && isPublishedActive;
+
+    return {
+      viewerState: eligible ? "verified_artist" : "unverified_artist",
+      role: "artist",
+      userId: verified.user.id,
+      supabase: verified.supabase,
+      profileStatus,
+      isVerified,
+      canAccessBusinessOpportunities: eligible,
+    };
+  }
+);

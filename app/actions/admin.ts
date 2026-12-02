@@ -3,13 +3,17 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { requireAdmin } from "@/lib/auth/admin";
-import { revalidatePublicArtistCatalog } from "@/lib/revalidate/publicCache";
+import {
+  revalidateArtistAccessRoutes,
+  revalidatePublicArtistCatalog,
+} from "@/lib/revalidate/publicCache";
 
 function revalidateAdminAndCatalog() {
   revalidatePath("/admin");
   revalidatePath("/admin/applications");
   revalidatePath("/admin/audit-logs");
   revalidatePublicArtistCatalog();
+  revalidateArtistAccessRoutes();
 }
 
 export interface AdminActionResult {

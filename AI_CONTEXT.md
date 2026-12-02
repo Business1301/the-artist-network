@@ -2321,3 +2321,31 @@ All 16 scenarios executed with real JWT-authenticated synthetic accounts on stag
   - `supabase/migrations/20261202000000_phase6b2_business_partnerships.sql`
   - `supabase/production_scripts/6b2-business-partnerships/02_production_6b2_ledger_and_reload.sql`
   - `supabase/production_scripts/6b2-business-partnerships/03_production_6b2_postcheck_verify_readonly.sql`
+
+---
+
+## 35. Phase 6B-2.1 — Verified Artist Access Control (Local Feature Branch `feat/phase-6b2.1`)
+
+- **Core Enforcement Rule (5 Conditions Required):**
+  1. Authenticated user (`auth.uid() IS NOT NULL`)
+  2. `public.profiles.role = 'artist'`
+  3. `public.artist_profiles.is_verified = true`
+  4. `public.artist_profiles.profile_status = 'published'`
+  5. Account is not suspended or rejected (`profile_status NOT IN ('suspended', 'rejected')`)
+- **Database Security Layer (`20261202000200_phase6b2_1_verified_artist_access.sql`):**
+  - Added single authoritative helpers `public.is_verified_published_artist()` (executable by `authenticated`) and internal `public._assert_verified_published_artist(TEXT)` (revoked from `PUBLIC, anon, authenticated`).
+  - Updated `public.is_active_business_account(UUID)` and `public.is_artist_visible_business_account(UUID)` plus direct RLS `SELECT` policies on `public.business_gigs` and `public.business_gig_applications`.
+  - Updated all 8 Artist discovery, gig, and application RPCs (`get_artist_business_directory`, `get_artist_business_profile`, `get_artist_business_directory_gigs`, `get_artist_business_gigs`, `get_artist_business_gig_detail`, `get_artist_gig_applications`, `submit_gig_application`, `withdraw_gig_application`), adding a row-level `FOR SHARE` check inside `submit_gig_application` to guard against concurrent revocation races and preserving all Phase 6B-2 privacy masking, badges, and historical rows.
+- **Application, Server Actions & UI (`feat/phase-6b2.1`):**
+  - Added `getVerifiedArtistEligibility()` in `lib/supabase/authCache.ts`, `requireVerifiedArtistActionSession()` in `lib/auth/actionSession.ts`, and `revalidateArtistAccessRoutes()` in `lib/revalidate/publicCache.ts` (invoked on admin moderation and artist publish/unpublish/save).
+  - Updated all Business Directory / Gig server actions (`app/actions/businessDirectory.ts`, `app/actions/businessGigs.ts`) and SSR pages (`/opportunities`, `/opportunities/businesses`, `/opportunities/businesses/[slug]`, `/opportunities/business-gigs`, `/opportunities/business-gigs/[id]`, `/dashboard/artist`) to fail closed BEFORE fetching directory/gig/application payloads for unverified, draft, pending_review, rejected, suspended, or profileless accounts.
+  - Added `app/components/artist/ArtistVerificationRequiredCard.tsx` showing `"Artist Verification Required"` with current verification status badge and links to `/dashboard/artist/edit` and `/dashboard/artist#verification-status`.
+  - Preserved public `/artists`, public `/artists/[slug]`, Booking Enquiries, Artist Dashboard portfolio/calendar tools, and stored historical `business_gig_applications` rows without mutation.
+- **Verified Artist Verification Workflow Audit Note:**
+  - Read-only codebase audit confirmed no self-service Artist verification request workflow currently exists (`artist_profiles` are published by Artists via `EditProfileClient` and verified by Owner Admin via `/admin/applications` `ApplicationsManager` -> `admin_moderate_artist_profile(..., 'verify' | 'unverify')`). UI avoids rendering a dead request-verification action and documents this gap for follow-up prioritization.
+- **Manual Production SQL Scripts (Not Executed on Production):**
+  1. `supabase/production_scripts/6b2-1-verified-artist-access/01_production_6b2_1_precheck_readonly.sql`
+  2. `supabase/migrations/20261202000200_phase6b2_1_verified_artist_access.sql`
+  3. `supabase/production_scripts/6b2-1-verified-artist-access/02_production_6b2_1_ledger_and_reload.sql`
+  4. `supabase/production_scripts/6b2-1-verified-artist-access/03_production_6b2_1_postcheck_verify_readonly.sql`
+

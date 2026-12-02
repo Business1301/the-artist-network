@@ -7,34 +7,41 @@ import Footer from "@/app/components/Footer";
 import { AuthNavbar, AuthFooter } from "@/app/components/AuthShellWrappers";
 import ArtistBusinessDirectoryBoard from "@/app/components/business/ArtistBusinessDirectoryBoard";
 import { DirectoryCardsSkeleton } from "@/app/components/RouteSkeletons";
-import { getCurrentUser } from "@/app/auth/actions";
+import { getVerifiedArtistEligibility } from "@/lib/supabase/authCache";
 import { getArtistBusinessDirectoryAction } from "@/app/actions/businessDirectory";
-import type { ActiveBusinessForArtist } from "@/lib/gigs/types";
+import type {
+  ActiveBusinessForArtist,
+  ArtistEligibilityState,
+} from "@/lib/gigs/types";
 
 export const instant = false;
 
 export const metadata: Metadata = {
-  title: "Business Directory for Artists | The Artist Network",
+  title: "Business Directory for Verified Artists | The Artist Network",
   description:
-    "Artist-only directory of registered restaurants, hospitality venues, and event businesses on The Artist Network.",
+    "Verified Artist-only directory of registered restaurants, hospitality venues, and event businesses on The Artist Network.",
   robots: { index: false, follow: false },
 };
 
 async function BusinessesDirectoryLoader() {
   await connection();
-  const currentUser = await getCurrentUser();
-
-  const viewerState: "unauthenticated" | "non_artist" | "artist" = !currentUser
-    ? "unauthenticated"
-    : currentUser.role === "artist"
-    ? "artist"
-    : "non_artist";
+  const authEligibility = await getVerifiedArtistEligibility();
+  const viewerState = authEligibility.viewerState;
 
   let initialBusinesses: ActiveBusinessForArtist[] = [];
   let initialLoadError: string | null = null;
+  const initialEligibility: ArtistEligibilityState | null =
+    viewerState === "unverified_artist" || viewerState === "verified_artist"
+      ? {
+          canApply: authEligibility.canAccessBusinessOpportunities,
+          canDiscoverBusinesses: authEligibility.canAccessBusinessOpportunities,
+          isVerified: authEligibility.isVerified,
+          profileStatus: authEligibility.profileStatus,
+        }
+      : null;
 
-  // Enforce strict Artist-only data fetch on server — zero directory data sent to non-artists or guests
-  if (viewerState === "artist") {
+  // Enforce strict Verified Artist-only data fetch on server — zero directory data sent to unverified artists, non-artists, or guests
+  if (viewerState === "verified_artist") {
     const res = await getArtistBusinessDirectoryAction({});
     if (res.success && res.data) {
       initialBusinesses = res.data;
@@ -46,8 +53,9 @@ async function BusinessesDirectoryLoader() {
   return (
     <ArtistBusinessDirectoryBoard
       viewerState={viewerState}
-      viewerRoleLabel={currentUser?.role}
+      viewerRoleLabel={authEligibility.role ?? undefined}
       initialBusinesses={initialBusinesses}
+      initialEligibility={initialEligibility}
       initialLoadError={initialLoadError}
       loginRedirectPath="/opportunities/businesses"
     />
@@ -75,7 +83,7 @@ export default function ArtistBusinessesDirectoryPage() {
                   Business Directory
                 </h1>
                 <span className="text-[11px] font-bold uppercase tracking-wider px-3 py-1 rounded-full bg-purple-100 text-purple-800 border border-purple-200">
-                  Artist Only
+                  Verified Artists Only
                 </span>
               </div>
               <p className="text-xs sm:text-sm text-gray-600 mt-1.5 max-w-2xl">

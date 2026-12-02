@@ -295,7 +295,7 @@ export default function RestaurantDashboardClient({
                         title={
                           myProfile.account_status === "suspended"
                             ? "Suspended accounts remain hidden from Artists."
-                            : "One-click toggle: control whether registered Artists can discover your Business profile and venue identity."
+                            : "One-click toggle: control whether verified Artists can discover your Business profile and venue identity."
                         }
                         className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-[11px] font-bold border transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
                           myProfile.artist_directory_visible

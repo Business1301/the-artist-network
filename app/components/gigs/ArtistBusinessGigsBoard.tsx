@@ -6,6 +6,7 @@ import dynamic from "next/dynamic";
 import {
   GIG_ARTIST_CATEGORIES,
   type ArtistEligibilityState,
+  type ArtistOpportunityViewerState,
   type ArtistVisibleGig,
   type GigApplicationStatus,
   formatDeadlineIst,
@@ -15,13 +16,14 @@ import {
 } from "@/lib/gigs/types";
 import { getArtistBusinessGigsAction } from "@/app/actions/businessGigs";
 import BusinessTrustBadges from "@/app/components/business/BusinessTrustBadges";
+import ArtistVerificationRequiredCard from "@/app/components/artist/ArtistVerificationRequiredCard";
 
 const GigApplicationModal = dynamic(() => import("./GigApplicationModal"), {
   ssr: false,
 });
 
 interface ArtistBusinessGigsBoardProps {
-  viewerState: "unauthenticated" | "non_artist" | "artist";
+  viewerState: ArtistOpportunityViewerState;
   viewerRoleLabel?: string;
   initialGigs?: ArtistVisibleGig[];
   initialEligibility?: ArtistEligibilityState | null;
@@ -113,7 +115,7 @@ export default function ArtistBusinessGigsBoard({
           Artist-Only Directory
         </h2>
         <p className="text-xs sm:text-sm text-gray-600 max-w-lg mx-auto leading-relaxed">
-          Business Gigs are private to registered Artist accounts. You are currently logged in with{" "}
+          Business Gigs are private to verified Artist accounts. You are currently logged in with{" "}
           <strong>
             {viewerRoleLabel === "business"
               ? "a Business account"
@@ -147,6 +149,15 @@ export default function ArtistBusinessGigsBoard({
           </Link>
         </div>
       </section>
+    );
+  }
+
+  if (viewerState === "unverified_artist") {
+    return (
+      <ArtistVerificationRequiredCard
+        profileStatus={initialEligibility?.profileStatus}
+        isVerified={initialEligibility?.isVerified}
+      />
     );
   }
 
@@ -212,15 +223,16 @@ export default function ArtistBusinessGigsBoard({
 
   return (
     <div className="space-y-6">
-      {/* Artist Eligibility Callout (Draft / Unpublished profile) */}
+      {/* Artist Eligibility Callout */}
       {initialEligibility && !initialEligibility.canApply && (
         <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
           <div>
             <p className="font-bold text-amber-900">
-              Publish Your Artist Profile to Submit Applications
+              Artist Verification Required
             </p>
             <p className="text-amber-800 mt-0.5">
-              {initialEligibility.message}
+              {initialEligibility.message ||
+                "Only verified Artists can access Business opportunities and discover Businesses on The Artist Network."}
             </p>
           </div>
           {initialEligibility.profileStatus !== "suspended" && (
@@ -228,7 +240,7 @@ export default function ArtistBusinessGigsBoard({
               href="/dashboard/artist/edit"
               className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold whitespace-nowrap self-start sm:self-center"
             >
-              Complete Profile →
+              Complete Artist Profile →
             </Link>
           )}
         </div>
