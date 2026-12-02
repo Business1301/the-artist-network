@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { getCurrentUser, signOutAction, type CurrentUser } from "@/app/auth/actions";
 
 export type NavbarUser = CurrentUser;
@@ -11,12 +12,52 @@ interface NavbarProps {
 }
 
 const navLinks = [
+  { label: "Home", href: "/" },
   { label: "Discover Artists", href: "/artists" },
   { label: "Categories", href: "/categories" },
   { label: "Opportunities", href: "/opportunities" },
   { label: "For Venues & Clients", href: "/#for-businesses" },
   { label: "How It Works", href: "/#how-it-works" },
 ];
+
+function isNavLinkActive(pathname: string | null, href: string): boolean {
+  if (!pathname) return false;
+  if (href === "/") {
+    return pathname === "/";
+  }
+  if (href.startsWith("/#")) {
+    return false;
+  }
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+function ActiveAwareNavLink({
+  href,
+  label,
+  defaultClassName,
+  activeClassName,
+  onClick,
+}: {
+  href: string;
+  label: string;
+  defaultClassName: string;
+  activeClassName: string;
+  onClick?: () => void;
+}) {
+  const pathname = usePathname();
+  const active = isNavLinkActive(pathname, href);
+
+  return (
+    <Link
+      href={href}
+      onClick={onClick}
+      aria-current={active ? "page" : undefined}
+      className={active ? activeClassName : defaultClassName}
+    >
+      {label}
+    </Link>
+  );
+}
 
 export default function Navbar({ initialUser }: NavbarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -149,16 +190,31 @@ export default function Navbar({ initialUser }: NavbarProps) {
           </Link>
 
           {/* Desktop Nav Links */}
-          <div className="hidden md:flex items-center gap-7">
-            {navLinks.map((link) => (
-              <Link
-                key={link.label}
-                href={link.href}
-                className="text-gray-700 hover:text-blue-600 font-semibold transition-colors text-sm whitespace-nowrap"
-              >
-                {link.label}
-              </Link>
-            ))}
+          <div className="hidden md:flex items-center gap-2 lg:gap-5 xl:gap-6">
+            {navLinks.map((link) => {
+              const desktopDefault =
+                "px-2.5 py-1.5 rounded-xl border border-transparent text-gray-700 hover:text-blue-600 hover:bg-blue-50/50 font-semibold transition-colors text-xs lg:text-sm whitespace-nowrap";
+              const desktopActive =
+                "px-2.5 py-1.5 rounded-xl border border-blue-200 bg-blue-50 text-blue-700 font-bold transition-colors text-xs lg:text-sm whitespace-nowrap";
+
+              return (
+                <Suspense
+                  key={link.label}
+                  fallback={
+                    <Link href={link.href} className={desktopDefault}>
+                      {link.label}
+                    </Link>
+                  }
+                >
+                  <ActiveAwareNavLink
+                    href={link.href}
+                    label={link.label}
+                    defaultClassName={desktopDefault}
+                    activeClassName={desktopActive}
+                  />
+                </Suspense>
+              );
+            })}
           </div>
 
           {/* Right Controls: Authenticated Dashboard vs Guest Buttons */}
@@ -244,16 +300,35 @@ export default function Navbar({ initialUser }: NavbarProps) {
       {menuOpen && (
         <div className="md:hidden border-t border-gray-100 bg-white px-4 pt-3 pb-6 shadow-xl space-y-3 animate-fadeIn">
           <div className="flex flex-col space-y-2">
-            {navLinks.map((link) => (
-              <Link
-                key={link.label}
-                href={link.href}
-                onClick={() => setMenuOpen(false)}
-                className="px-3 py-2.5 rounded-xl text-sm font-semibold text-gray-800 hover:bg-gray-50 hover:text-blue-600 transition-colors"
-              >
-                {link.label}
-              </Link>
-            ))}
+            {navLinks.map((link) => {
+              const mobileDefault =
+                "px-3 py-2.5 rounded-xl border border-transparent text-sm font-semibold text-gray-800 hover:bg-gray-50 hover:text-blue-600 transition-colors";
+              const mobileActive =
+                "px-3 py-2.5 rounded-xl border border-blue-200 bg-blue-50 text-sm font-bold text-blue-700 transition-colors";
+
+              return (
+                <Suspense
+                  key={link.label}
+                  fallback={
+                    <Link
+                      href={link.href}
+                      onClick={() => setMenuOpen(false)}
+                      className={mobileDefault}
+                    >
+                      {link.label}
+                    </Link>
+                  }
+                >
+                  <ActiveAwareNavLink
+                    href={link.href}
+                    label={link.label}
+                    defaultClassName={mobileDefault}
+                    activeClassName={mobileActive}
+                    onClick={() => setMenuOpen(false)}
+                  />
+                </Suspense>
+              );
+            })}
           </div>
 
           <div className="pt-3 border-t border-gray-100 flex flex-col gap-2">

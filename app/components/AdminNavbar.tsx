@@ -86,6 +86,14 @@ export default function AdminNavbar({ adminName, adminEmail }: AdminNavbarProps)
             </div>
 
             <Link
+              href="/"
+              className="text-xs text-gray-700 hover:text-blue-700 px-3 py-2 rounded-xl border border-gray-200 hover:bg-blue-50/60 hover:border-blue-200 transition-colors font-semibold flex items-center gap-1.5 shadow-2xs"
+            >
+              <span>🏠</span>
+              <span>Home</span>
+            </Link>
+
+            <Link
               href="/artists"
               className="text-xs text-gray-700 hover:text-gray-900 px-3 py-2 rounded-xl border border-gray-200 hover:bg-gray-50 transition-colors font-medium flex items-center gap-1.5 shadow-2xs"
             >
@@ -144,14 +152,23 @@ export default function AdminNavbar({ adminName, adminEmail }: AdminNavbarProps)
             );
           })}
 
-          <div className="pt-2 border-t border-gray-200 flex items-center justify-between">
-            <Link
-              href="/artists"
-              onClick={() => setMobileMenuOpen(false)}
-              className="text-xs text-gray-600 hover:text-gray-900 font-semibold"
-            >
-              Marketplace ↗
-            </Link>
+          <div className="pt-2 border-t border-gray-200 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <Link
+                href="/"
+                onClick={() => setMobileMenuOpen(false)}
+                className="text-xs text-blue-700 hover:text-blue-900 font-bold"
+              >
+                🏠 Home
+              </Link>
+              <Link
+                href="/artists"
+                onClick={() => setMobileMenuOpen(false)}
+                className="text-xs text-gray-600 hover:text-gray-900 font-semibold"
+              >
+                Marketplace ↗
+              </Link>
+            </div>
             <button
               onClick={handleSignOut}
               className="text-xs font-semibold text-rose-600 hover:text-rose-800"
