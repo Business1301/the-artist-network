@@ -10,6 +10,10 @@ import {
   isTerminalStatus,
 } from "@/lib/enquiries/types";
 import {
+  formatIstCalendarDate,
+  formatIstTimestamp,
+} from "@/lib/utils/dateFormat";
+import {
   getArtistEnquiriesAction,
   markEnquirySeenAction,
   expressInterestAction,
@@ -406,22 +410,12 @@ export default function ArtistEnquiriesInbox({
             const isExpanded = expandedId === enquiry.id;
             const isPast = isPastEventDate(enquiry.event_date);
             const isOpen = isOpenStatus(enquiry.status);
-            const formattedDate = new Date(
-              enquiry.event_date + "T00:00:00"
-            ).toLocaleDateString("en-IN", {
-              weekday: "short",
-              day: "numeric",
-              month: "short",
-              year: "numeric",
+            const formattedDate = formatIstCalendarDate(enquiry.event_date, {
+              includeWeekday: true,
             });
-            const submittedDate = new Date(enquiry.created_at).toLocaleDateString(
-              "en-IN",
-              {
-                day: "numeric",
-                month: "short",
-                year: "numeric",
-              }
-            );
+            const submittedDate = formatIstTimestamp(enquiry.created_at, {
+              includeTime: false,
+            });
 
             // Business display name
             const clientName =
@@ -678,13 +672,9 @@ export default function ArtistEnquiriesInbox({
                               className="text-[11px] text-gray-600 flex items-center gap-2"
                             >
                               <span className="text-gray-400">
-                                {new Date(evt.created_at).toLocaleTimeString(
-                                  "en-IN",
-                                  {
-                                    hour: "2-digit",
-                                    minute: "2-digit",
-                                  }
-                                )}
+                                {formatIstTimestamp(evt.created_at, {
+                                  includeDate: false,
+                                })}
                               </span>
                               <span className="font-semibold capitalize text-gray-700">
                                 [{evt.actor_role}]

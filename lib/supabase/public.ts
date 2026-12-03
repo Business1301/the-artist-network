@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { getPublicSupabaseConfig } from "./config";
 
 /**
  * Cookie-less Supabase anonymous client strictly for `"use cache"` queries
@@ -6,14 +7,12 @@ import { createClient } from "@supabase/supabase-js";
  * Never reads `cookies()`, never attaches user sessions, and never accesses private tables.
  */
 export function createPublicAnonClient() {
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-
-  if (!supabaseUrl || !supabaseAnonKey) {
+  const config = getPublicSupabaseConfig();
+  if (!config) {
     return null;
   }
 
-  return createClient(supabaseUrl, supabaseAnonKey, {
+  return createClient(config.url, config.key, {
     auth: {
       persistSession: false,
       autoRefreshToken: false,

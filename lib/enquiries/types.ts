@@ -168,6 +168,8 @@ export function isOpenStatus(status: BookingEnquiryStatus): boolean {
   return (OPEN_ENQUIRY_STATUSES as readonly string[]).includes(status);
 }
 
+import { getTodayIstYyyyMmDd } from "@/lib/utils/dateFormat";
+
 /**
  * Helper: Check whether a status is terminal / concluded
  */
@@ -179,26 +181,13 @@ export function isTerminalStatus(status: BookingEnquiryStatus): boolean {
  * Helper: Check if an event date is in the past relative to Indian Standard Time (UTC+5:30)
  */
 export function isPastEventDate(eventDate: string): boolean {
-  const now = new Date();
-  const istOffset = 5.5 * 60 * 60 * 1000;
-  const istDate = new Date(
-    now.getTime() + now.getTimezoneOffset() * 60 * 1000 + istOffset
-  );
-  const todayIst = istDate.toISOString().slice(0, 10);
-  return eventDate < todayIst;
+  return eventDate < getTodayIstYyyyMmDd(0);
 }
 
 /**
  * Helper: Calculate minimum allowed event date in Indian Standard Time (strictly tomorrow or later)
  */
 export function getMinimumEventDateIST(): string {
-  const now = new Date();
-  const istOffset = 5.5 * 60 * 60 * 1000;
-  const istDate = new Date(
-    now.getTime() + now.getTimezoneOffset() * 60 * 1000 + istOffset
-  );
-  // Add 1 day
-  istDate.setDate(istDate.getDate() + 1);
-  return istDate.toISOString().slice(0, 10);
+  return getTodayIstYyyyMmDd(1);
 }
 

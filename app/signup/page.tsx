@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { getCurrentUser } from "@/app/auth/actions";
+import { getSafeRedirectPath } from "@/lib/auth/redirect";
 import SignUpClient from "./SignUpClient";
 
 export const instant = false;
@@ -36,10 +37,13 @@ export default async function SignUpPage({ searchParams }: SignUpPageProps) {
       : resolvedSearchParams.role === "individual"
       ? "individual"
       : "artist";
-  const redirectTo =
+  const rawRedirectTo =
     typeof resolvedSearchParams.redirectTo === "string"
       ? resolvedSearchParams.redirectTo
       : undefined;
+  const redirectTo = rawRedirectTo
+    ? getSafeRedirectPath(rawRedirectTo, initialRole)
+    : undefined;
 
   return <SignUpClient initialRole={initialRole} redirectTo={redirectTo} />;
 }

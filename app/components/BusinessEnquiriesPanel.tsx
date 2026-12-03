@@ -12,6 +12,10 @@ import {
   canWithdrawStatus,
 } from "@/lib/enquiries/types";
 import {
+  formatIstCalendarDate,
+  formatIstTimestamp,
+} from "@/lib/utils/dateFormat";
+import {
   getBusinessEnquiriesAction,
   clarifyEnquiryAction,
   withdrawEnquiryAction,
@@ -355,18 +359,11 @@ export default function BusinessEnquiriesPanel({
                 enq.artist_profile?.stage_name || "Artist";
               const artistSlug = enq.artist_profile?.slug;
               const artistCategory = enq.artist_profile?.category;
-              const eventDateFormatted = new Date(enq.event_date + "T00:00:00+05:30").toLocaleDateString("en-IN", {
-                weekday: "short",
-                day: "numeric",
-                month: "short",
-                year: "numeric",
+              const eventDateFormatted = formatIstCalendarDate(enq.event_date, {
+                includeWeekday: true,
               });
-              const submittedFormatted = new Date(enq.created_at).toLocaleDateString("en-IN", {
-                day: "numeric",
-                month: "short",
-                year: "numeric",
-                hour: "2-digit",
-                minute: "2-digit",
+              const submittedFormatted = formatIstTimestamp(enq.created_at, {
+                includeSeconds: false,
               });
 
               return (
@@ -525,7 +522,7 @@ export default function BusinessEnquiriesPanel({
                           <p className="text-xs text-gray-800 whitespace-pre-wrap">{enq.business_clarification}</p>
                           {enq.clarified_at && (
                             <p className="text-[10px] text-gray-400 mt-1">
-                              Sent {new Date(enq.clarified_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}
+                              Sent {formatIstTimestamp(enq.clarified_at, { includeTime: false })}
                             </p>
                           )}
                         </div>
@@ -566,12 +563,8 @@ export default function BusinessEnquiriesPanel({
                                     </p>
                                   )}
                                   <p className="text-[10px] text-gray-400 mt-0.5">
-                                    {new Date(ev.created_at).toLocaleDateString("en-IN", {
-                                      day: "numeric",
-                                      month: "short",
-                                      year: "numeric",
-                                      hour: "2-digit",
-                                      minute: "2-digit",
+                                    {formatIstTimestamp(ev.created_at, {
+                                      includeSeconds: false,
                                     })}
                                   </p>
                                 </div>

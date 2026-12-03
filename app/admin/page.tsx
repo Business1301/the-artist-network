@@ -5,6 +5,7 @@ import {
   getAdminAuditLogs,
 } from "@/app/actions/admin";
 import { getAdminBusinessesAction } from "@/app/actions/adminBusiness";
+import { formatIstTimestamp } from "@/lib/utils/dateFormat";
 
 export const instant = false;
 
@@ -346,11 +347,9 @@ export default async function AdminOverviewPage() {
                       </div>
                       <div className="text-[11px] text-gray-500 mt-1">
                         By <span className="text-gray-700 font-medium">{log.admin_name}</span> &bull;{" "}
-                        {new Date(log.created_at).toLocaleString("en-IN", {
-                          day: "numeric",
-                          month: "short",
-                          hour: "2-digit",
-                          minute: "2-digit",
+                        {formatIstTimestamp(log.created_at, {
+                          includeYear: false,
+                          includeSeconds: false,
                         })}
                       </div>
                     </div>

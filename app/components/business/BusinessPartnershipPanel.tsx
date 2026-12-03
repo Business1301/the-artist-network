@@ -6,6 +6,7 @@ import {
   type BusinessOwnProfile,
   type PartnershipStatus,
 } from "@/lib/gigs/types";
+import { formatIstTimestamp } from "@/lib/utils/dateFormat";
 import {
   requestBusinessPartnershipAction,
   setBusinessPartnershipVisibilityAction,
@@ -379,9 +380,9 @@ export default function BusinessPartnershipPanel({
               {profile.partner_requested_at && (
                 <p className="text-[11px] text-amber-800">
                   Submitted on{" "}
-                  {new Date(profile.partner_requested_at).toLocaleString(
-                    "en-IN"
-                  )}
+                  {formatIstTimestamp(profile.partner_requested_at, {
+                    includeSeconds: false,
+                  })}
                 </p>
               )}
               {profile.partner_request_note && (
@@ -400,9 +401,9 @@ export default function BusinessPartnershipPanel({
               {profile.partner_approved_at && (
                 <p className="text-[11px] text-amber-900/80">
                   Approved on{" "}
-                  {new Date(profile.partner_approved_at).toLocaleString(
-                    "en-IN"
-                  )}
+                  {formatIstTimestamp(profile.partner_approved_at, {
+                    includeSeconds: false,
+                  })}
                 </p>
               )}
               <p className="text-[11px] text-amber-900/80">

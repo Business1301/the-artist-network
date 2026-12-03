@@ -131,7 +131,7 @@ export default function ContactPage() {
             </p>
             <ul className="list-disc pl-5 space-y-1 text-gray-600">
               <li>Your registered account email address (if applicable).</li>
-              <li>A direct link to the relevant artist profile or portfolio item (e.g. <code>https://artist-net-v1.netlify.app/artists/your-slug</code>).</li>
+              <li>A direct link to the relevant artist profile or portfolio item (e.g. <code>https://the-artist-network.vercel.app/artists/your-slug</code>).</li>
               <li>A clear, detailed description of your query, issue, or request.</li>
               <li>For account deletion requests, an explicit confirmation that you wish to permanently delete your profile and personal data.</li>
             </ul>

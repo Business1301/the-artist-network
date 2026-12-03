@@ -5,6 +5,7 @@ import Link from "next/link";
 import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
 import { signUpAction } from "@/app/auth/actions";
+import { getSafeRedirectPath } from "@/lib/auth/redirect";
 import { isSupabaseConfigured } from "@/lib/supabase/client";
 
 interface SignUpClientProps {
@@ -107,7 +108,9 @@ function SignUpForm({ initialRole = "artist", redirectTo }: SignUpClientProps) {
           if (typeof window !== "undefined") {
             localStorage.removeItem("tan_auth_user");
           }
-          window.location.assign(redirectTo || res.redirectTo || "/");
+          window.location.assign(
+            getSafeRedirectPath(redirectTo || res.redirectTo, res.user?.role || role)
+          );
         } else {
           setNotice({ message: res.message || "Registration successful!" });
         }

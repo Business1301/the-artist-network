@@ -1,3 +1,5 @@
+import { PRODUCTION_CANONICAL_ORIGIN } from "@/lib/auth/origin";
+
 /**
  * Validates that a redirect path is a safe, relative internal path.
  * Defends against open redirects, protocol-relative URLs (//evil.com),
@@ -33,8 +35,8 @@ export function getSafeRedirectPath(
   }
 
   try {
-    const resolved = new URL(trimmed, "https://artist-net-v1.netlify.app");
-    if (resolved.origin !== "https://artist-net-v1.netlify.app") {
+    const resolved = new URL(trimmed, PRODUCTION_CANONICAL_ORIGIN);
+    if (resolved.origin !== PRODUCTION_CANONICAL_ORIGIN) {
       return defaultPath;
     }
   } catch {

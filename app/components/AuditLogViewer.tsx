@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { AdminAuditRecord, getAdminAuditLogs } from "@/app/actions/admin";
+import { formatIstTimestamp } from "@/lib/utils/dateFormat";
 
 interface AuditLogViewerProps {
   initialLogs: AdminAuditRecord[];
@@ -81,13 +82,8 @@ export default function AuditLogViewer({
                   return (
                     <tr key={log.id} className="hover:bg-gray-50/80 transition-colors">
                       <td className="px-6 py-4 font-mono text-[11px] text-gray-500 whitespace-nowrap">
-                        {new Date(log.created_at).toLocaleString("en-IN", {
-                          day: "numeric",
-                          month: "short",
-                          year: "numeric",
-                          hour: "2-digit",
-                          minute: "2-digit",
-                          second: "2-digit",
+                        {formatIstTimestamp(log.created_at, {
+                          includeSeconds: true,
                         })}
                       </td>
 

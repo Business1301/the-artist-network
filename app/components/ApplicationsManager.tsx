@@ -13,6 +13,7 @@ import {
   unverifyArtistApplication,
   getApplicationDetails,
 } from "@/app/actions/admin";
+import { formatIstTimestamp } from "@/lib/utils/dateFormat";
 
 interface ApplicationsManagerProps {
   initialApplications: ArtistApplication[];
@@ -527,10 +528,8 @@ export default function ApplicationsManager({
                       </td>
 
                       <td className="px-4 py-4 text-gray-500 text-[11px]">
-                        {new Date(app.created_at).toLocaleDateString("en-IN", {
-                          day: "numeric",
-                          month: "short",
-                          year: "numeric",
+                        {formatIstTimestamp(app.created_at, {
+                          includeTime: false,
                         })}
                       </td>
 

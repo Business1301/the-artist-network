@@ -17,6 +17,7 @@ import {
   type BusinessVerificationApplication,
   type BusinessVerificationStatus,
 } from "@/lib/gigs/types";
+import { formatIstTimestamp } from "@/lib/utils/dateFormat";
 
 interface BusinessVerificationPanelProps {
   profile: BusinessOwnProfile | null;
@@ -81,18 +82,7 @@ function appStatusLabel(status: string): string {
 }
 
 function formatShortDate(iso: string | null | undefined): string {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString("en-IN", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: true,
-    timeZone: "Asia/Kolkata",
-  });
+  return formatIstTimestamp(iso, { includeSeconds: false });
 }
 
 function fileNameFromPath(path: string): string {
