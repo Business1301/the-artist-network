@@ -394,11 +394,19 @@ async function ArtistProfileContent({ params }: PageProps) {
           </div>
         </section>
 
-        {/* SECTION: BIO PARAGRAPH matching Screenshot 4 */}
-        {profile.bio && (
-          <section className="mb-10">
-            <div className="text-sm sm:text-base text-gray-700 leading-relaxed whitespace-pre-line">
-              {profile.bio}
+        {/* SECTION: BIO */}
+        {profile.bio?.trim() && (
+          <section className="mb-10" aria-labelledby="artist-bio-heading">
+            <h2
+              id="artist-bio-heading"
+              className="text-2xl font-black text-gray-900 tracking-tight mb-4"
+            >
+              Bio
+            </h2>
+            <div className="bg-white rounded-2xl border border-gray-200/90 shadow-sm p-5 sm:p-6">
+              <div className="text-sm sm:text-base text-gray-700 leading-relaxed whitespace-pre-line">
+                {profile.bio}
+              </div>
             </div>
           </section>
         )}

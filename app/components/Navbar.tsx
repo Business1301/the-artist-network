@@ -11,14 +11,19 @@ interface NavbarProps {
   initialUser?: NavbarUser | null;
 }
 
-const navLinks = [
+const primaryNavLinks = [
   { label: "Home", href: "/" },
   { label: "Discover Artists", href: "/artists" },
   { label: "Categories", href: "/categories" },
   { label: "Opportunities", href: "/opportunities" },
+];
+
+const secondaryNavLinks = [
   { label: "For Venues & Clients", href: "/#for-businesses" },
   { label: "How It Works", href: "/#how-it-works" },
 ];
+
+const navLinks = [...primaryNavLinks, ...secondaryNavLinks];
 
 function isNavLinkActive(pathname: string | null, href: string): boolean {
   if (!pathname) return false;
@@ -61,7 +66,37 @@ function ActiveAwareNavLink({
 
 export default function Navbar({ initialUser }: NavbarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!moreOpen && !menuOpen) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMoreOpen(false);
+        setMenuOpen(false);
+      }
+    };
+
+    const handlePointerDown = (event: MouseEvent) => {
+      if (
+        moreOpen &&
+        moreMenuRef.current &&
+        !moreMenuRef.current.contains(event.target as Node)
+      ) {
+        setMoreOpen(false);
+      }
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("mousedown", handlePointerDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("mousedown", handlePointerDown);
+    };
+  }, [moreOpen, menuOpen]);
 
   // Derive a stable user ID string for effect comparisons.
   // `undefined` means SSR did not provide a value (public page).
@@ -169,35 +204,44 @@ export default function Navbar({ initialUser }: NavbarProps) {
 
   const dashboard = getDashboardDestination(user?.role);
 
+  const desktopDefault =
+    "px-2.5 py-1.5 rounded-lg text-[13px] xl:text-sm font-medium text-gray-600 hover:text-gray-950 hover:bg-gray-100/80 transition-colors whitespace-nowrap";
+  const desktopActive =
+    "px-2.5 py-1.5 rounded-lg text-[13px] xl:text-sm font-semibold text-blue-700 bg-blue-50/90 ring-1 ring-inset ring-blue-200/70 transition-colors whitespace-nowrap";
+
   return (
-    <nav className="fixed top-0 left-0 right-0 z-50 bg-white/95 backdrop-blur-md border-b border-gray-100 shadow-xs">
+    <nav className="fixed top-0 left-0 right-0 z-50 bg-white/95 backdrop-blur-md border-b border-gray-200/80 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16">
+        <div className="flex items-center justify-between gap-4 lg:gap-6 h-16 lg:h-[72px]">
+          {/* Left Group: Brand Logo + Desktop Primary Navigation */}
+          <div className="flex items-center gap-6 xl:gap-8 min-w-0">
+            <Link
+              href="/"
+              onClick={() => {
+                setMenuOpen(false);
+                setMoreOpen(false);
+              }}
+              className="flex items-center group shrink-0 py-1"
+            >
+              <div className="flex flex-col leading-none">
+                <span className="text-[8px] font-black tracking-widest text-gray-500 uppercase">
+                  THE
+                </span>
+                <span className="text-2xl font-black text-gray-950 tracking-tighter group-hover:text-blue-600 transition-colors font-serif">
+                  Artist
+                </span>
+                <span className="text-[8px] font-black tracking-[0.2em] text-gray-900 uppercase -mt-0.5">
+                  NETWORK
+                </span>
+              </div>
+            </Link>
 
-          {/* Logo matching Reference Design */}
-          <Link href="/" className="flex items-center gap-1 group flex-shrink-0 py-1">
-            <div className="flex flex-col leading-none">
-              <span className="text-[8px] font-black tracking-widest text-gray-500 uppercase">
-                THE
-              </span>
-              <span className="text-2xl font-black text-gray-950 tracking-tighter hover:text-blue-600 transition-colors font-serif">
-                Artist
-              </span>
-              <span className="text-[8px] font-black tracking-[0.2em] text-gray-900 uppercase -mt-0.5">
-                NETWORK
-              </span>
-            </div>
-          </Link>
-
-          {/* Desktop Nav Links */}
-          <div className="hidden md:flex items-center gap-2 lg:gap-5 xl:gap-6">
-            {navLinks.map((link) => {
-              const desktopDefault =
-                "px-2.5 py-1.5 rounded-xl border border-transparent text-gray-700 hover:text-blue-600 hover:bg-blue-50/50 font-semibold transition-colors text-xs lg:text-sm whitespace-nowrap";
-              const desktopActive =
-                "px-2.5 py-1.5 rounded-xl border border-blue-200 bg-blue-50 text-blue-700 font-bold transition-colors text-xs lg:text-sm whitespace-nowrap";
-
-              return (
+            {/* Desktop Nav Links (hidden below lg to avoid crowding tablet headers) */}
+            <div
+              aria-label="Primary navigation"
+              className="hidden lg:flex items-center gap-1 xl:gap-1.5"
+            >
+              {primaryNavLinks.map((link) => (
                 <Suspense
                   key={link.label}
                   fallback={
@@ -213,27 +257,100 @@ export default function Navbar({ initialUser }: NavbarProps) {
                     activeClassName={desktopActive}
                   />
                 </Suspense>
-              );
-            })}
+              ))}
+
+              {/* Secondary links render inline on wide desktop (xl+), collapse into More menu on lg */}
+              {secondaryNavLinks.map((link) => (
+                <div key={link.label} className="hidden xl:flex">
+                  <Suspense
+                    fallback={
+                      <Link href={link.href} className={desktopDefault}>
+                        {link.label}
+                      </Link>
+                    }
+                  >
+                    <ActiveAwareNavLink
+                      href={link.href}
+                      label={link.label}
+                      defaultClassName={desktopDefault}
+                      activeClassName={desktopActive}
+                    />
+                  </Suspense>
+                </div>
+              ))}
+
+              <div ref={moreMenuRef} className="relative xl:hidden">
+                <button
+                  type="button"
+                  onClick={() => setMoreOpen((prev) => !prev)}
+                  aria-expanded={moreOpen}
+                  aria-haspopup="menu"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[13px] font-medium text-gray-600 hover:text-gray-950 hover:bg-gray-100/80 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <span>More</span>
+                  <svg
+                    className={`w-3.5 h-3.5 text-gray-500 transition-transform ${
+                      moreOpen ? "rotate-180" : ""
+                    }`}
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    strokeWidth={2}
+                  >
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                  </svg>
+                </button>
+
+                {moreOpen && (
+                  <div
+                    role="menu"
+                    className="absolute left-0 mt-2 w-56 rounded-xl border border-gray-200 bg-white p-1.5 shadow-lg shadow-gray-900/5 z-50"
+                  >
+                    {secondaryNavLinks.map((link) => (
+                      <Suspense
+                        key={link.label}
+                        fallback={
+                          <Link
+                            href={link.href}
+                            onClick={() => setMoreOpen(false)}
+                            className="block px-3 py-2 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 hover:text-blue-600 transition-colors whitespace-nowrap"
+                          >
+                            {link.label}
+                          </Link>
+                        }
+                      >
+                        <ActiveAwareNavLink
+                          href={link.href}
+                          label={link.label}
+                          defaultClassName="block px-3 py-2 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 hover:text-blue-600 transition-colors whitespace-nowrap"
+                          activeClassName="block px-3 py-2 rounded-lg text-sm font-semibold bg-blue-50 text-blue-700 transition-colors whitespace-nowrap"
+                          onClick={() => setMoreOpen(false)}
+                        />
+                      </Suspense>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
 
-          {/* Right Controls: Authenticated Dashboard vs Guest Buttons */}
-          <div className="flex items-center gap-3">
+          {/* Right Controls: Authenticated Dashboard vs Guest Buttons + Mobile/Tablet Hamburger */}
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             {user ? (
-              // Authenticated State (Admin, Artist, or Business)
-              <div className="hidden sm:flex items-center gap-3">
+              <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
                 <Link
                   href={dashboard.href}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-white font-bold text-xs shadow-xs transition-colors ${user.role === "admin"
-                    ? "bg-purple-600 hover:bg-purple-700"
-                    : user.role === "business"
-                      ? "bg-emerald-600 hover:bg-emerald-700"
-                      : user.role === "individual"
-                        ? "bg-indigo-600 hover:bg-indigo-700"
-                        : "bg-blue-600 hover:bg-blue-700"
-                    }`}
+                  className={`inline-flex items-center gap-1.5 h-9 px-3 sm:px-3.5 rounded-lg text-white font-semibold text-xs sm:text-[13px] shadow-xs transition-colors whitespace-nowrap shrink-0 ${
+                    user.role === "admin"
+                      ? "bg-purple-600 hover:bg-purple-700"
+                      : user.role === "business"
+                        ? "bg-emerald-600 hover:bg-emerald-700"
+                        : user.role === "individual"
+                          ? "bg-indigo-600 hover:bg-indigo-700"
+                          : "bg-blue-600 hover:bg-blue-700"
+                  }`}
                 >
-                  <span>{dashboard.badge}</span>
+                  <span aria-hidden="true">{dashboard.badge}</span>
                   <span>{dashboard.label}</span>
                 </Link>
 
@@ -241,43 +358,44 @@ export default function Navbar({ initialUser }: NavbarProps) {
                   type="button"
                   onClick={handleSignOut}
                   disabled={isLoggingOut}
-                  className="text-xs font-semibold text-gray-500 hover:text-rose-600 px-2.5 py-1.5 transition-colors cursor-pointer"
+                  className="hidden sm:inline-flex items-center h-9 px-2.5 rounded-lg text-[13px] font-medium text-gray-600 hover:text-rose-600 hover:bg-rose-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   {isLoggingOut ? "Signing out..." : "Log Out"}
                 </button>
               </div>
             ) : (
-              // Guest State
-              <>
+              <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
                 <Link
                   href="/login"
-                  className="hidden sm:inline-flex text-sm font-bold text-gray-700 hover:text-blue-600 px-3 py-1.5 transition-colors"
+                  className="hidden min-[360px]:inline-flex items-center h-9 px-2 sm:px-2.5 rounded-lg text-xs sm:text-[13px] font-semibold text-gray-700 hover:text-blue-600 hover:bg-gray-100/70 transition-colors whitespace-nowrap shrink-0"
                 >
                   Sign In
                 </Link>
 
                 <Link
                   href="/signup?role=business"
-                  className="hidden lg:inline-flex px-3.5 py-2 rounded-xl border border-gray-200 hover:bg-gray-50 text-gray-800 font-bold text-xs shadow-2xs transition-colors"
+                  className="hidden md:inline-flex items-center h-9 px-3.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 hover:border-gray-400 text-gray-800 font-semibold text-[13px] transition-colors whitespace-nowrap shrink-0"
                 >
                   Join as Business
                 </Link>
 
                 <Link
                   href="/signup?role=artist"
-                  className="hidden sm:inline-flex px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-xs transition-colors"
+                  className="inline-flex items-center h-9 px-3 sm:px-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs sm:text-[13px] shadow-xs transition-colors whitespace-nowrap shrink-0"
                 >
                   Join as Artist
                 </Link>
-              </>
+              </div>
             )}
 
-            {/* Hamburger Button for Mobile */}
+            {/* Hamburger Button (only on mobile and narrow tablet below lg) */}
             <button
               type="button"
               onClick={() => setMenuOpen(!menuOpen)}
-              className="p-2 rounded-xl text-gray-800 hover:bg-gray-100 transition-colors cursor-pointer"
+              className="lg:hidden p-2 rounded-lg text-gray-700 hover:text-gray-950 hover:bg-gray-100 transition-colors cursor-pointer shrink-0"
               aria-label="Toggle navigation menu"
+              aria-expanded={menuOpen}
+              aria-controls="mobile-navigation-drawer"
             >
               <svg
                 className="w-6 h-6 stroke-current"
@@ -296,15 +414,18 @@ export default function Navbar({ initialUser }: NavbarProps) {
         </div>
       </div>
 
-      {/* Mobile Drawer */}
+      {/* Mobile & Tablet Drawer */}
       {menuOpen && (
-        <div className="md:hidden border-t border-gray-100 bg-white px-4 pt-3 pb-6 shadow-xl space-y-3 animate-fadeIn">
-          <div className="flex flex-col space-y-2">
+        <div
+          id="mobile-navigation-drawer"
+          className="lg:hidden border-t border-gray-100 bg-white px-4 pt-3 pb-6 shadow-xl space-y-3 animate-fadeIn"
+        >
+          <div className="flex flex-col space-y-1.5">
             {navLinks.map((link) => {
               const mobileDefault =
                 "px-3 py-2.5 rounded-xl border border-transparent text-sm font-semibold text-gray-800 hover:bg-gray-50 hover:text-blue-600 transition-colors";
               const mobileActive =
-                "px-3 py-2.5 rounded-xl border border-blue-200 bg-blue-50 text-sm font-bold text-blue-700 transition-colors";
+                "px-3 py-2.5 rounded-xl border border-blue-200/80 bg-blue-50 text-sm font-bold text-blue-700 transition-colors";
 
               return (
                 <Suspense
@@ -344,14 +465,15 @@ export default function Navbar({ initialUser }: NavbarProps) {
                 <Link
                   href={dashboard.href}
                   onClick={() => setMenuOpen(false)}
-                  className={`w-full text-center py-2.5 rounded-xl text-white text-sm font-bold shadow-xs transition-colors ${user.role === "admin"
-                    ? "bg-purple-600 hover:bg-purple-700"
-                    : user.role === "business"
-                      ? "bg-emerald-600 hover:bg-emerald-700"
-                      : user.role === "individual"
-                        ? "bg-indigo-600 hover:bg-indigo-700"
-                        : "bg-blue-600 hover:bg-blue-700"
-                    }`}
+                  className={`w-full text-center py-2.5 rounded-xl text-white text-sm font-bold shadow-xs transition-colors ${
+                    user.role === "admin"
+                      ? "bg-purple-600 hover:bg-purple-700"
+                      : user.role === "business"
+                        ? "bg-emerald-600 hover:bg-emerald-700"
+                        : user.role === "individual"
+                          ? "bg-indigo-600 hover:bg-indigo-700"
+                          : "bg-blue-600 hover:bg-blue-700"
+                  }`}
                 >
                   {dashboard.badge} {dashboard.label}
                 </Link>
