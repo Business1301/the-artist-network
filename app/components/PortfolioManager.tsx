@@ -266,6 +266,10 @@ export default function PortfolioManager({
           text: res.message || "Could not update portfolio order.",
         });
       } else {
+        setStatusMessage({
+          type: "success",
+          text: res.message || "Portfolio order updated.",
+        });
         router.refresh();
       }
     });
@@ -617,7 +621,8 @@ export default function PortfolioManager({
                           type="button"
                           disabled={isPending}
                           onClick={() => handleDeleteItem(item.id)}
-                          className="text-[11px] px-2 py-0.5 rounded bg-rose-600 text-white font-bold hover:bg-rose-700"
+                          aria-label={`Confirm delete ${item.title}`}
+                          className="text-[11px] px-2 py-0.5 rounded bg-rose-600 text-white font-bold hover:bg-rose-700 disabled:opacity-40"
                         >
                           Confirm
                         </button>
@@ -634,7 +639,8 @@ export default function PortfolioManager({
                         type="button"
                         disabled={isPending}
                         onClick={() => setConfirmDeleteId(item.id)}
-                        className="text-xs text-rose-600 hover:text-rose-700 font-semibold"
+                        aria-label={`Delete ${item.title}`}
+                        className="text-xs text-rose-600 hover:text-rose-700 font-semibold disabled:opacity-40"
                       >
                         Delete
                       </button>
