@@ -1,6 +1,8 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
+import { AuthNavbar, AuthFooter } from "../components/AuthShellWrappers";
 
 // Categories grouped per PROJECT_PLAN.md §2 & §5.4
 // `filter` matches the category value used in artist_profiles and directory filters
@@ -125,7 +127,9 @@ const visualCategories = [
 export default function CategoriesPage() {
   return (
     <>
-      <Navbar />
+      <Suspense fallback={<Navbar fallbackMode />}>
+        <AuthNavbar />
+      </Suspense>
 
       <main className="min-h-screen bg-gray-50 pt-24 pb-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -269,7 +273,9 @@ export default function CategoriesPage() {
         </div>
       </main>
 
-      <Footer user={null} />
+      <Suspense fallback={<Footer fallbackMode />}>
+        <AuthFooter />
+      </Suspense>
     </>
   );
 }

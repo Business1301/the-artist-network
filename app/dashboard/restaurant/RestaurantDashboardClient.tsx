@@ -128,18 +128,46 @@ export default function RestaurantDashboardClient({
   const [visibilityError, setVisibilityError] = useState<string | null>(null);
   const [isTogglingVisibility, setIsTogglingVisibility] = useState(false);
 
-  // Preloaded authenticated user state
+  // Preloaded authenticated user state (kept synced when SSR re-validates)
   const userEmail = initialUserEmail;
   const [myProfile, setMyProfile] = useState<BusinessOwnProfile | null>(
     initialProfile
   );
+  const [prevInitialProfile, setPrevInitialProfile] =
+    useState<BusinessOwnProfile | null>(initialProfile);
+  if (initialProfile !== prevInitialProfile) {
+    setPrevInitialProfile(initialProfile);
+    setMyProfile(initialProfile);
+  }
+
   const [verificationApps, setVerificationApps] =
     useState<BusinessVerificationApplication[]>(initialVerificationApps);
-  const [enquiries] = useState<BookingEnquiryWithDetails[]>(initialEnquiries);
+  const [prevInitialApps, setPrevInitialApps] =
+    useState<BusinessVerificationApplication[]>(initialVerificationApps);
+  if (initialVerificationApps !== prevInitialApps) {
+    setPrevInitialApps(initialVerificationApps);
+    setVerificationApps(initialVerificationApps);
+  }
+
+  const enquiries = initialEnquiries;
   const isLoadingEnquiries = false;
+
   const [postedGigs, setPostedGigs] = useState<BusinessPostedGig[]>(initialGigs);
+  const [prevInitialGigs, setPrevInitialGigs] =
+    useState<BusinessPostedGig[]>(initialGigs);
+  if (initialGigs !== prevInitialGigs) {
+    setPrevInitialGigs(initialGigs);
+    setPostedGigs(initialGigs);
+  }
+
   const [isLoadingGigs, setIsLoadingGigs] = useState(false);
   const [gigsError, setGigsError] = useState<string | null>(initialGigsError);
+  const [prevInitialGigsError, setPrevInitialGigsError] =
+    useState<string | null>(initialGigsError);
+  if (initialGigsError !== prevInitialGigsError) {
+    setPrevInitialGigsError(initialGigsError);
+    setGigsError(initialGigsError);
+  }
 
   const loadMyProfile = useCallback(async () => {
     const [profRes, appsRes] = await Promise.all([

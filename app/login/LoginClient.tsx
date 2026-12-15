@@ -6,14 +6,17 @@ import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
 import { signInAction, resetPasswordAction } from "@/app/auth/actions";
 import { isSupabaseConfigured } from "@/lib/supabase/client";
+import { useAuthSession } from "@/lib/auth/sessionContext";
 
 interface LoginClientProps {
   redirectTo?: string;
   isUnauthorized?: boolean;
+  isAuthTimeout?: boolean;
 }
 
-function LoginForm({ redirectTo, isUnauthorized }: LoginClientProps) {
+function LoginForm({ redirectTo, isUnauthorized, isAuthTimeout }: LoginClientProps) {
   const configured = isSupabaseConfigured();
+  const sessionCtx = useAuthSession();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -35,7 +38,13 @@ function LoginForm({ redirectTo, isUnauthorized }: LoginClientProps) {
           message: "Administrator access required. Please sign in with an authorized administrator account.",
           error: true,
         }
-      : null
+      : isAuthTimeout
+        ? {
+            message:
+              "Session verification timed out due to a temporary network delay. Please retry or sign in again.",
+            error: true,
+          }
+        : null
   );
 
   // Email format validation helper
@@ -71,6 +80,7 @@ function LoginForm({ redirectTo, isUnauthorized }: LoginClientProps) {
       setPassword("");
 
       if (res.success && res.redirectTo) {
+        sessionCtx?.markSignedOut();
         if (typeof window !== "undefined") {
           localStorage.removeItem("tan_auth_user");
         }
@@ -328,10 +338,10 @@ function LoginForm({ redirectTo, isUnauthorized }: LoginClientProps) {
   );
 }
 
-export default function LoginClient({ redirectTo, isUnauthorized }: LoginClientProps) {
+export default function LoginClient({ redirectTo, isUnauthorized, isAuthTimeout }: LoginClientProps) {
   return (
     <>
-      <Navbar initialUser={null} />
+      <Navbar initialUser={null} initialAuthStatus="unauthenticated" />
       <Suspense
         fallback={
           <div className="min-h-screen bg-gray-50 flex items-center justify-center pt-24 pb-16">
@@ -339,9 +349,9 @@ export default function LoginClient({ redirectTo, isUnauthorized }: LoginClientP
           </div>
         }
       >
-        <LoginForm redirectTo={redirectTo} isUnauthorized={isUnauthorized} />
+        <LoginForm redirectTo={redirectTo} isUnauthorized={isUnauthorized} isAuthTimeout={isAuthTimeout} />
       </Suspense>
-      <Footer user={null} />
+      <Footer user={null} authStatus="unauthenticated" />
     </>
   );
 }

@@ -515,13 +515,13 @@ function ProfileLoadingSkeleton() {
 export default function PublicArtistProfilePage({ params }: PageProps) {
   return (
     <>
-      <Suspense fallback={<Navbar initialUser={null} />}>
+      <Suspense fallback={<Navbar fallbackMode />}>
         <AuthNavbar />
       </Suspense>
       <Suspense fallback={<ProfileLoadingSkeleton />}>
         <ArtistProfileContent params={params} />
       </Suspense>
-      <Suspense fallback={<Footer user={null} />}>
+      <Suspense fallback={<Footer fallbackMode />}>
         <AuthFooter />
       </Suspense>
     </>

@@ -25,6 +25,7 @@ async function RestaurantDashboardLoader() {
 
   return (
     <RestaurantDashboardClient
+      key={verifiedBusiness.id}
       initialUserEmail={verifiedBusiness.email || null}
       initialEnquiries={
         enquiriesRes.success && enquiriesRes.data ? enquiriesRes.data : []

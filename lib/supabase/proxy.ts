@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { getCanonicalSiteOrigin } from "@/lib/auth/origin";
+import { isSupabaseAuthCookieName } from "./authCookie";
 import { isSupabaseConfigured } from "./client";
 
 const URL_CREDENTIAL_PARAMS = [
@@ -9,13 +10,6 @@ const URL_CREDENTIAL_PARAMS = [
   "provider_token",
   "provider_refresh_token",
 ];
-
-function isSupabaseAuthCookieName(name: string): boolean {
-  return (
-    name.includes("-auth-token") ||
-    (name.startsWith("sb-") && name.endsWith("-token"))
-  );
-}
 
 function isProtectedPathname(pathname: string): boolean {
   return (

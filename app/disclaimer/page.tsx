@@ -1,5 +1,7 @@
+import { Suspense } from "react";
 import Navbar from "@/app/components/Navbar";
 import Footer from "@/app/components/Footer";
+import { AuthNavbar, AuthFooter } from "@/app/components/AuthShellWrappers";
 
 export const metadata = {
   title: "Disclaimer | The Artist Network",
@@ -10,7 +12,9 @@ export const metadata = {
 export default function DisclaimerPage() {
   return (
     <>
-      <Navbar />
+      <Suspense fallback={<Navbar fallbackMode />}>
+        <AuthNavbar />
+      </Suspense>
 
       <main className="min-h-screen bg-white text-gray-900 pt-24 pb-20">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -128,7 +132,9 @@ export default function DisclaimerPage() {
         </div>
       </main>
 
-      <Footer user={null} />
+      <Suspense fallback={<Footer fallbackMode />}>
+        <AuthFooter />
+      </Suspense>
     </>
   );
 }

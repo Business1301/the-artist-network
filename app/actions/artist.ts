@@ -86,6 +86,32 @@ async function requireArtistActionSession() {
   return { supabase: verified.supabase, user: verified.user, message: null };
 }
 
+function normalizeOptionalHttpUrl(
+  url: string | null | undefined,
+  fieldLabel = "URL"
+): { valid: boolean; value: string | null; error?: string } {
+  const trimmed = url?.trim() || "";
+  if (!trimmed) {
+    return { valid: true, value: null };
+  }
+  if (trimmed.startsWith("/")) {
+    return { valid: true, value: trimmed };
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return { valid: true, value: trimmed };
+    }
+  } catch {
+    // Handled below
+  }
+  return {
+    valid: false,
+    value: null,
+    error: `${fieldLabel} must start with https:// or http://.`,
+  };
+}
+
 /**
  * Fetch the current authenticated artist's private profile & portfolio
  */
@@ -137,7 +163,7 @@ export async function saveArtistProfile(
   // Block suspended artists from editing (defense-in-depth; DB trigger also enforces this)
   const { data: existingCheck } = await supabase
     .from("artist_profiles")
-    .select("profile_status")
+    .select("profile_status, slug")
     .eq("id", user.id)
     .maybeSingle();
 
@@ -154,6 +180,16 @@ export async function saveArtistProfile(
   }
   if (!formData.city?.trim()) {
     return { success: false, message: "City location is required." };
+  }
+
+  const profileImageCheck = normalizeOptionalHttpUrl(formData.profile_image_url, "Profile photo URL");
+  if (!profileImageCheck.valid) {
+    return { success: false, message: profileImageCheck.error || "Invalid profile photo URL." };
+  }
+
+  const coverImageCheck = normalizeOptionalHttpUrl(formData.cover_image_url, "Cover banner URL");
+  if (!coverImageCheck.valid) {
+    return { success: false, message: coverImageCheck.error || "Invalid cover banner URL." };
   }
 
   // Validate and normalize Instagram and YouTube URLs if provided
@@ -175,10 +211,17 @@ export async function saveArtistProfile(
     normalizedYouTubeUrl = ytCheck.normalized;
   }
 
-  // Sanitize data: Never permit passing is_verified or suspended status
-  // Preserve published/legacy status for live profiles; default to draft for new/draft
+  // Sanitize data: Never permit passing is_verified or suspended status.
+  // Preserve existing DB 'published' / 'pending_review' status cleanly without requiring caller to pass it.
   const preservedStatuses: string[] = ["published", "pending_review"];
-  const currentStatus = formData.profile_status;
+  const requestedStatus = formData.profile_status;
+  const resolvedStatus =
+    existingCheck?.profile_status && preservedStatuses.includes(existingCheck.profile_status)
+      ? existingCheck.profile_status
+      : requestedStatus && preservedStatuses.includes(requestedStatus)
+        ? requestedStatus
+        : "draft";
+
   const payload = {
     id: user.id,
     stage_name: formData.stage_name.trim(),
@@ -195,14 +238,13 @@ export async function saveArtistProfile(
     technical_requirements: formData.technical_requirements || [],
     starting_price: formData.starting_price ? Number(formData.starting_price) : null,
     pricing_unit: formData.pricing_unit || "per performance",
-    profile_image_url: formData.profile_image_url || null,
-    cover_image_url: formData.cover_image_url || null,
+    profile_image_url: profileImageCheck.value,
+    cover_image_url: coverImageCheck.value,
     instagram_url: normalizedInstagramUrl,
     youtube_url: normalizedYouTubeUrl,
     facebook_url: formData.facebook_url?.trim() || null,
     website_url: formData.website_url?.trim() || null,
-    // Preserve published/legacy status; default to draft for new or draft profiles
-    profile_status: currentStatus && preservedStatuses.includes(currentStatus) ? currentStatus : "draft",
+    profile_status: resolvedStatus,
   };
 
   let { data: updated, error } = await supabase
@@ -242,6 +284,112 @@ export async function saveArtistProfile(
 }
 
 /**
+ * Scope-isolated media update: persists uploaded profile/cover photo URLs
+ * on an existing artist profile WITHOUT touching or overwriting unsaved form fields.
+ */
+export async function updateArtistProfileMedia(media: {
+  profile_image_url?: string | null;
+  cover_image_url?: string | null;
+}): Promise<{
+  success: boolean;
+  persisted: boolean;
+  needsProfileDraft?: boolean;
+  message: string;
+  profile?: ArtistProfileData | null;
+}> {
+  const { supabase, user, message } = await requireArtistActionSession();
+  if (!supabase || !user) {
+    return {
+      success: false,
+      persisted: false,
+      message: message || "Unauthorized. Please log in.",
+    };
+  }
+
+  const hasProfileKey = Object.prototype.hasOwnProperty.call(media, "profile_image_url");
+  const hasCoverKey = Object.prototype.hasOwnProperty.call(media, "cover_image_url");
+  if (!hasProfileKey && !hasCoverKey) {
+    return { success: false, persisted: false, message: "No image update supplied." };
+  }
+
+  const { data: existing, error: fetchErr } = await supabase
+    .from("artist_profiles")
+    .select("id, slug, profile_status")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  if (fetchErr) {
+    return { success: false, persisted: false, message: fetchErr.message };
+  }
+
+  if (!existing) {
+    return {
+      success: true,
+      persisted: false,
+      needsProfileDraft: true,
+      message:
+        "Image uploaded to storage! Fill in Stage Name, Category, and City, then click 'Save Draft' or 'Publish Profile' to save your profile.",
+    };
+  }
+
+  if (existing.profile_status === "suspended") {
+    return {
+      success: false,
+      persisted: false,
+      message: "Your profile is suspended. Contact support for assistance.",
+    };
+  }
+
+  const updateFields: Record<string, string | null> = {};
+  if (hasProfileKey) {
+    const check = normalizeOptionalHttpUrl(media.profile_image_url, "Profile photo URL");
+    if (!check.valid) {
+      return {
+        success: false,
+        persisted: false,
+        message: check.error || "Invalid profile photo URL.",
+      };
+    }
+    updateFields.profile_image_url = check.value;
+  }
+
+  if (hasCoverKey) {
+    const check = normalizeOptionalHttpUrl(media.cover_image_url, "Cover banner URL");
+    if (!check.valid) {
+      return {
+        success: false,
+        persisted: false,
+        message: check.error || "Invalid cover banner URL.",
+      };
+    }
+    updateFields.cover_image_url = check.value;
+  }
+
+  const { data: updated, error: updateErr } = await supabase
+    .from("artist_profiles")
+    .update(updateFields)
+    .eq("id", user.id)
+    .select()
+    .single();
+
+  if (updateErr) {
+    return { success: false, persisted: false, message: updateErr.message };
+  }
+
+  if (existing.profile_status === "published") {
+    revalidatePublicArtistCatalog(existing.slug);
+  }
+  revalidateArtistAccessRoutes();
+
+  return {
+    success: true,
+    persisted: true,
+    profile: updated as ArtistProfileData,
+    message: "Photo saved to your profile without altering unsaved form edits.",
+  };
+}
+
+/**
  * Publish the artist's profile (self-publishing).
  * Validates mandatory fields at application level (friendly errors).
  * The database trigger enforce_publication_requirements also validates
@@ -250,6 +398,7 @@ export async function saveArtistProfile(
 export async function publishProfile(): Promise<{
   success: boolean;
   message: string;
+  profile?: ArtistProfileData | null;
 }> {
   const { supabase, user, message } = await requireArtistActionSession();
   if (!supabase || !user) {
@@ -283,6 +432,7 @@ export async function publishProfile(): Promise<{
     return {
       success: false,
       message: "Your profile is already published.",
+      profile: profile as ArtistProfileData,
     };
   }
 
@@ -307,21 +457,29 @@ export async function publishProfile(): Promise<{
   }
 
   // 5. Set profile to published
-  const { error: updateErr } = await supabase
+  const { data: updated, error: updateErr } = await supabase
     .from("artist_profiles")
     .update({ profile_status: "published" })
-    .eq("id", user.id);
+    .eq("id", user.id)
+    .select()
+    .single();
 
   if (updateErr) {
     return { success: false, message: updateErr.message };
   }
 
-  revalidatePublicArtistCatalog(profile.slug);
+  const publishedProfile = (updated || {
+    ...profile,
+    profile_status: "published",
+  }) as ArtistProfileData;
+
+  revalidatePublicArtistCatalog(publishedProfile.slug);
   revalidateArtistAccessRoutes();
 
   return {
     success: true,
     message: "Your profile is now live! It will appear in Discover Artists.",
+    profile: publishedProfile,
   };
 }
 
@@ -332,6 +490,7 @@ export async function publishProfile(): Promise<{
 export async function unpublishProfile(): Promise<{
   success: boolean;
   message: string;
+  profile?: ArtistProfileData | null;
 }> {
   const { supabase, user, message } = await requireArtistActionSession();
   if (!supabase || !user) {
@@ -358,10 +517,12 @@ export async function unpublishProfile(): Promise<{
   }
 
   // 3. Set back to draft
-  const { error: updateErr } = await supabase
+  const { data: updated, error: updateErr } = await supabase
     .from("artist_profiles")
     .update({ profile_status: "draft" })
-    .eq("id", user.id);
+    .eq("id", user.id)
+    .select()
+    .single();
 
   if (updateErr) {
     return { success: false, message: updateErr.message };
@@ -373,6 +534,7 @@ export async function unpublishProfile(): Promise<{
   return {
     success: true,
     message: "Your profile has been unpublished and is now a private draft.",
+    profile: (updated as ArtistProfileData) || null,
   };
 }
 
@@ -462,13 +624,22 @@ export async function addPortfolioItem(item: {
     return { success: false, message: message || "Unauthorized." };
   }
 
-  // Block suspended artists (defense-in-depth; RLS also enforces)
-  const { data: suspCheck } = await supabase
+  const { data: artistProfile } = await supabase
     .from("artist_profiles")
-    .select("profile_status")
+    .select("id, profile_status, slug")
     .eq("id", user.id)
     .maybeSingle();
-  if (suspCheck?.profile_status === "suspended") {
+
+  if (!artistProfile) {
+    return {
+      success: false,
+      message:
+        "Please complete and save your Basic Stage Identity draft (Stage Name, Category, City) before adding portfolio items.",
+    };
+  }
+
+  // Block suspended artists (defense-in-depth; RLS also enforces)
+  if (artistProfile.profile_status === "suspended") {
     return { success: false, message: "Your profile is suspended. Contact support for assistance." };
   }
 
@@ -476,11 +647,46 @@ export async function addPortfolioItem(item: {
     return { success: false, message: "Title and media URL are required." };
   }
 
-  // Count existing items to set display_order
-  const { count } = await supabase
+  const urlCheck = normalizeOptionalHttpUrl(item.media_url, "Media URL");
+  if (!urlCheck.valid || !urlCheck.value) {
+    return {
+      success: false,
+      message: urlCheck.error || "Please provide a valid URL starting with https://.",
+    };
+  }
+
+  const normalizedUrl = urlCheck.value;
+  const stripQuery = (u: string) => {
+    const idx = u.indexOf("?");
+    return idx === -1 ? u : u.slice(0, idx);
+  };
+
+  // Prevent duplicate image portfolio records referencing the same uploaded file
+  const { data: existingItems } = await supabase
     .from("portfolio_items")
-    .select("*", { count: "exact", head: true })
+    .select("id, media_url, media_type, display_order")
     .eq("artist_id", user.id);
+
+  const normalizedBase = stripQuery(normalizedUrl);
+  if (
+    item.media_type === "image" &&
+    (existingItems || []).some(
+      (existing) =>
+        existing.media_type === "image" &&
+        stripQuery(existing.media_url) === normalizedBase
+    )
+  ) {
+    return {
+      success: false,
+      message: "This photo is already in your portfolio showcase.",
+    };
+  }
+
+  const nextDisplayOrder =
+    (existingItems || []).reduce(
+      (max, curr) => Math.max(max, Number(curr.display_order || 0)),
+      0
+    ) + 1;
 
   const { data, error } = await supabase
     .from("portfolio_items")
@@ -489,9 +695,9 @@ export async function addPortfolioItem(item: {
       title: item.title.trim(),
       description: item.description?.trim() || null,
       media_type: item.media_type,
-      media_url: item.media_url.trim(),
+      media_url: normalizedUrl,
       thumbnail_url: item.thumbnail_url?.trim() || null,
-      display_order: (count || 0) + 1,
+      display_order: nextDisplayOrder,
     })
     .select()
     .single();
@@ -500,7 +706,8 @@ export async function addPortfolioItem(item: {
     return { success: false, message: error.message };
   }
 
-  revalidatePublicArtistCatalog();
+  revalidatePublicArtistCatalog(artistProfile.slug);
+  revalidateArtistAccessRoutes();
 
   return {
     success: true,
@@ -523,7 +730,7 @@ export async function deletePortfolioItem(
   // Block suspended artists (defense-in-depth; RLS also enforces)
   const { data: suspCheck } = await supabase
     .from("artist_profiles")
-    .select("profile_status")
+    .select("profile_status, slug")
     .eq("id", user.id)
     .maybeSingle();
   if (suspCheck?.profile_status === "suspended") {
@@ -540,7 +747,8 @@ export async function deletePortfolioItem(
     return { success: false, message: error.message };
   }
 
-  revalidatePublicArtistCatalog();
+  revalidatePublicArtistCatalog(suspCheck?.slug);
+  revalidateArtistAccessRoutes();
 
   return { success: true, message: "Portfolio item removed." };
 }
@@ -560,8 +768,17 @@ export async function reorderPortfolioItems(
     return { success: false, message: message || "Unauthorized." };
   }
 
+  const { data: artistProfile } = await supabase
+    .from("artist_profiles")
+    .select("profile_status, slug")
+    .eq("id", user.id)
+    .maybeSingle();
+  if (artistProfile?.profile_status === "suspended") {
+    return { success: false, message: "Your profile is suspended. Contact support for assistance." };
+  }
+
   // Update display_order for each item in parallel
-  await Promise.all(
+  const results = await Promise.all(
     orderedIds.map((id, index) =>
       supabase
         .from("portfolio_items")
@@ -571,7 +788,13 @@ export async function reorderPortfolioItems(
     )
   );
 
-  revalidatePublicArtistCatalog();
+  const failed = results.find((r) => r.error);
+  if (failed?.error) {
+    return { success: false, message: failed.error.message };
+  }
+
+  revalidatePublicArtistCatalog(artistProfile?.slug);
+  revalidateArtistAccessRoutes();
 
   return { success: true, message: "Portfolio order updated." };
 }

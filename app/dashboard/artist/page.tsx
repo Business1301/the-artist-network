@@ -30,6 +30,7 @@ async function ArtistDashboardLoader() {
 
   return (
     <ArtistDashboardClient
+      key={verifiedArtist.id}
       initialUserEmail={verifiedArtist.email || null}
       initialProfile={profileRes.success ? profileRes.profile || null : null}
       initialPortfolio={profileRes.success ? profileRes.portfolio || [] : []}

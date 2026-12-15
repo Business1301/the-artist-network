@@ -3,9 +3,14 @@
 import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/server";
-import { getVerifiedUserProfile } from "@/lib/supabase/authCache";
+import {
+  getVerifiedUserProfileWithStatus,
+  type AuthLookupStatus,
+} from "@/lib/supabase/authCache";
 import { getServerActionSiteOrigin } from "@/lib/auth/origin";
 import { getSafeRedirectPath } from "@/lib/auth/redirect";
+
+export type AuthUserCheckStatus = AuthLookupStatus;
 
 async function getTrustedSiteUrl(): Promise<string> {
   try {
@@ -298,24 +303,49 @@ export async function signOutAction(): Promise<AuthResponse> {
   };
 }
 
-const getCurrentUserCached = cache(async (): Promise<CurrentUser | null> => {
-  const verified = await getVerifiedUserProfile();
-  if (!verified) {
-    return null;
-  }
+const getCurrentUserWithStatusCached = cache(
+  async (): Promise<{
+    status: AuthUserCheckStatus;
+    user: CurrentUser | null;
+  }> => {
+    const res = await getVerifiedUserProfileWithStatus();
+    if (res.status === "timeout") {
+      return { status: "timeout", user: null };
+    }
+    if (res.status !== "authenticated" || !res.context) {
+      return { status: "unauthenticated", user: null };
+    }
 
-  return {
-    id: verified.user.id,
-    email: verified.user.email || "",
-    role: verified.profile.role,
-    fullName: verified.profile.full_name || "",
-  };
-});
+    const { user, profile } = res.context;
+    return {
+      status: "authenticated",
+      user: {
+        id: user.id,
+        email: user.email || "",
+        role: profile.role,
+        fullName: profile.full_name || "",
+      },
+    };
+  }
+);
 
 /**
- * Server helper to get current session and user profile (memoized per-request via React.cache)
+ * Server helper / Server Action distinguishing authenticated, confirmed signed-out,
+ * and temporary timeout states while keeping all authorization strictly fail-closed.
+ */
+export async function getCurrentUserWithStatus(): Promise<{
+  status: AuthUserCheckStatus;
+  user: CurrentUser | null;
+}> {
+  return getCurrentUserWithStatusCached();
+}
+
+/**
+ * Server helper to get current session and user profile (memoized per-request via React.cache).
+ * Fail-closed: returns null for both signed-out and timed-out requests.
  */
 export async function getCurrentUser(): Promise<CurrentUser | null> {
-  return getCurrentUserCached();
+  const res = await getCurrentUserWithStatusCached();
+  return res.status === "authenticated" ? res.user : null;
 }
 

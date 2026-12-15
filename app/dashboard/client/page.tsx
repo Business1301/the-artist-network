@@ -16,6 +16,7 @@ async function ClientDashboardLoader() {
 
   return (
     <ClientDashboardClient
+      key={verifiedClient.id}
       initialUserEmail={verifiedClient.email || null}
       initialUserName={verifiedClient.fullName || null}
       initialEnquiries={

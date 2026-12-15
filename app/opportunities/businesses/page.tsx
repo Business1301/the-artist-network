@@ -65,7 +65,7 @@ async function BusinessesDirectoryLoader() {
 export default function ArtistBusinessesDirectoryPage() {
   return (
     <>
-      <Suspense fallback={<Navbar initialUser={null} />}>
+      <Suspense fallback={<Navbar fallbackMode />}>
         <AuthNavbar />
       </Suspense>
       <main className="min-h-screen bg-gray-50 pt-24 pb-20">
@@ -97,7 +97,7 @@ export default function ArtistBusinessesDirectoryPage() {
           </Suspense>
         </div>
       </main>
-      <Suspense fallback={<Footer user={null} />}>
+      <Suspense fallback={<Footer fallbackMode />}>
         <AuthFooter />
       </Suspense>
     </>

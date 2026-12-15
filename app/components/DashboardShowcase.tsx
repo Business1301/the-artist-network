@@ -3,12 +3,24 @@
 import { useState } from "react";
 import Link from "next/link";
 import type { CurrentUser } from "@/app/auth/actions";
+import { useAuthSession } from "@/lib/auth/sessionContext";
 
 interface DashboardShowcaseProps {
   initialUser?: CurrentUser | null;
+  fallbackMode?: boolean;
 }
 
-export default function DashboardShowcase({ initialUser }: DashboardShowcaseProps) {
+export default function DashboardShowcase({
+  initialUser,
+  fallbackMode = false,
+}: DashboardShowcaseProps) {
+  const sessionCtx = useAuthSession();
+  const displayUser =
+    initialUser !== undefined
+      ? initialUser
+      : fallbackMode
+        ? sessionCtx?.user ?? null
+        : null;
   const [activePortal, setActivePortal] = useState<"artist" | "venue">("artist");
 
   return (
@@ -131,7 +143,7 @@ export default function DashboardShowcase({ initialUser }: DashboardShowcaseProp
 
               {/* Action Banner */}
               <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-4 border-t border-gray-100">
-                {!initialUser ? (
+                {!displayUser ? (
                   <>
                     <p className="text-xs text-gray-500 text-center sm:text-left">
                       Sign up as an artist to create your showcase and manage your availability.
@@ -143,7 +155,7 @@ export default function DashboardShowcase({ initialUser }: DashboardShowcaseProp
                       Join as an Artist →
                     </Link>
                   </>
-                ) : initialUser.role === "artist" ? (
+                ) : displayUser.role === "artist" ? (
                   <>
                     <p className="text-xs text-gray-500 text-center sm:text-left">
                       Manage your showcase profile, technical rider, and private performance calendar.
@@ -155,7 +167,7 @@ export default function DashboardShowcase({ initialUser }: DashboardShowcaseProp
                       Open Artist Dashboard →
                     </Link>
                   </>
-                ) : initialUser.role === "business" ? (
+                ) : displayUser.role === "business" ? (
                   <>
                     <p className="text-xs text-gray-500 text-center sm:text-left">
                       Explore artist profiles, review technical rider terms, and send direct booking enquiries.
@@ -253,7 +265,7 @@ export default function DashboardShowcase({ initialUser }: DashboardShowcaseProp
 
               {/* Action Banner */}
               <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-4 border-t border-gray-100">
-                {!initialUser ? (
+                {!displayUser ? (
                   <>
                     <p className="text-xs text-gray-500 text-center sm:text-left">
                       Explore our public directory or register your venue to submit booking enquiries.
@@ -273,7 +285,7 @@ export default function DashboardShowcase({ initialUser }: DashboardShowcaseProp
                       </Link>
                     </div>
                   </>
-                ) : initialUser.role === "business" ? (
+                ) : displayUser.role === "business" ? (
                   <>
                     <p className="text-xs text-gray-500 text-center sm:text-left">
                       Review sent booking enquiries and manage ongoing artist communications.
@@ -293,7 +305,7 @@ export default function DashboardShowcase({ initialUser }: DashboardShowcaseProp
                       </Link>
                     </div>
                   </>
-                ) : initialUser.role === "artist" ? (
+                ) : displayUser.role === "artist" ? (
                   <>
                     <p className="text-xs text-gray-500 text-center sm:text-left">
                       Explore the public directory to see how artists are presented to clients across India.

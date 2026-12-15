@@ -1,6 +1,8 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import Navbar from "@/app/components/Navbar";
 import Footer from "@/app/components/Footer";
+import { AuthNavbar, AuthFooter } from "@/app/components/AuthShellWrappers";
 
 export const metadata = {
   title: "Privacy Policy | The Artist Network",
@@ -11,7 +13,9 @@ export const metadata = {
 export default function PrivacyPage() {
   return (
     <>
-      <Navbar />
+      <Suspense fallback={<Navbar fallbackMode />}>
+        <AuthNavbar />
+      </Suspense>
 
       <main className="min-h-screen bg-white text-gray-900 pt-24 pb-20">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -325,7 +329,9 @@ export default function PrivacyPage() {
         </div>
       </main>
 
-      <Footer user={null} />
+      <Suspense fallback={<Footer fallbackMode />}>
+        <AuthFooter />
+      </Suspense>
     </>
   );
 }

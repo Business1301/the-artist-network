@@ -1,4 +1,5 @@
 import Link from "next/link";
+import RoleActionLink from "./RoleActionLink";
 import type { CurrentUser } from "@/app/auth/actions";
 
 const perks = [
@@ -26,9 +27,10 @@ const perks = [
 
 interface ForBusinessesProps {
   user?: CurrentUser | null;
+  fallbackMode?: boolean;
 }
 
-export default function ForBusinesses({ user }: ForBusinessesProps) {
+export default function ForBusinesses({ user, fallbackMode = false }: ForBusinessesProps) {
   return (
     <section id="for-businesses" className="py-20 px-4 sm:px-6 lg:px-8 bg-gradient-to-br from-purple-950 via-purple-900 to-indigo-900 relative overflow-hidden">
 
@@ -63,38 +65,11 @@ export default function ForBusinesses({ user }: ForBusinessesProps) {
               >
                 Discover Artists
               </Link>
-              {!user && (
-                <Link
-                  href="/signup?role=business"
-                  className="px-7 py-3.5 border border-white/30 text-white font-bold rounded-full hover:bg-white/10 transition-all text-sm text-center"
-                >
-                  Register as Venue
-                </Link>
-              )}
-              {user?.role === "business" && (
-                <Link
-                  href="/dashboard/restaurant"
-                  className="px-7 py-3.5 border border-white/30 text-white font-bold rounded-full hover:bg-white/10 transition-all text-sm text-center"
-                >
-                  Venue Dashboard
-                </Link>
-              )}
-              {user?.role === "artist" && (
-                <Link
-                  href="/dashboard/artist"
-                  className="px-7 py-3.5 border border-white/30 text-white font-bold rounded-full hover:bg-white/10 transition-all text-sm text-center"
-                >
-                  Artist Dashboard
-                </Link>
-              )}
-              {user?.role === "admin" && (
-                <Link
-                  href="/admin"
-                  className="px-7 py-3.5 border border-white/30 text-white font-bold rounded-full hover:bg-white/10 transition-all text-sm text-center"
-                >
-                  Admin Dashboard
-                </Link>
-              )}
+              <RoleActionLink
+                variant="businesses"
+                serverUser={fallbackMode ? undefined : user}
+                fallbackMode={fallbackMode}
+              />
             </div>
           </div>
 

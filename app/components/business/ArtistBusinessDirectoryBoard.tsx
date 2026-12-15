@@ -36,8 +36,20 @@ export default function ArtistBusinessDirectoryBoard({
 }: ArtistBusinessDirectoryBoardProps) {
   const [businesses, setBusinesses] =
     useState<ActiveBusinessForArtist[]>(initialBusinesses);
+  const [prevInitialBusinesses, setPrevInitialBusinesses] =
+    useState<ActiveBusinessForArtist[]>(initialBusinesses);
+  if (initialBusinesses !== prevInitialBusinesses) {
+    setPrevInitialBusinesses(initialBusinesses);
+    setBusinesses(initialBusinesses);
+  }
   const [isLoading, setIsLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(initialLoadError);
+  const [prevInitialLoadError, setPrevInitialLoadError] =
+    useState<string | null>(initialLoadError);
+  if (initialLoadError !== prevInitialLoadError) {
+    setPrevInitialLoadError(initialLoadError);
+    setLoadError(initialLoadError);
+  }
 
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");

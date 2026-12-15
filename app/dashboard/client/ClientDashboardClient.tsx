@@ -94,6 +94,12 @@ export default function ClientDashboardClient({
   const [enquiries, setEnquiries] = useState<BookingEnquiryWithDetails[]>(
     initialEnquiries
   );
+  const [prevInitialEnquiries, setPrevInitialEnquiries] =
+    useState<BookingEnquiryWithDetails[]>(initialEnquiries);
+  if (initialEnquiries !== prevInitialEnquiries) {
+    setPrevInitialEnquiries(initialEnquiries);
+    setEnquiries(initialEnquiries);
+  }
   const [isLoading, setIsLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<FilterTab>("all");
   const [expandedId, setExpandedId] = useState<string | null>(null);

@@ -51,15 +51,21 @@ export default function ArtistDashboardClient({
     "overview" | "portfolio" | "enquiries" | "applications"
   >("overview");
 
-  // Preloaded Database State
+  // Preloaded Database State — keep read-only sections synchronized cleanly with SSR updates
   const isLoading = false;
   const userEmail = initialUserEmail;
-  const [profile] = useState<ArtistProfileData | null>(initialProfile);
-  const [portfolio] = useState<PortfolioItemData[]>(initialPortfolio);
-  const [enquiries] = useState<BookingEnquiryWithDetails[]>(initialEnquiries);
+  const profile = initialProfile;
+  const portfolio = initialPortfolio;
+  const enquiries = initialEnquiries;
   const [gigApplications, setGigApplications] = useState<ArtistGigApplicationItem[]>(
     initialGigApplications
   );
+  const [prevInitialGigApps, setPrevInitialGigApps] =
+    useState<ArtistGigApplicationItem[]>(initialGigApplications);
+  if (initialGigApplications !== prevInitialGigApps) {
+    setPrevInitialGigApps(initialGigApplications);
+    setGigApplications(initialGigApplications);
+  }
 
   const isVerifiedArtistEligible =
     canAccessBusinessOpportunities ??

@@ -371,13 +371,13 @@ function DirectoryLoadingSkeleton() {
 export default function ArtistsPage(props: PageProps) {
   return (
     <>
-      <Suspense fallback={<Navbar initialUser={null} />}>
+      <Suspense fallback={<Navbar fallbackMode />}>
         <AuthNavbar />
       </Suspense>
       <Suspense fallback={<DirectoryLoadingSkeleton />}>
         <DirectoryContent searchParams={props.searchParams} />
       </Suspense>
-      <Suspense fallback={<Footer user={null} />}>
+      <Suspense fallback={<Footer fallbackMode />}>
         <AuthFooter />
       </Suspense>
     </>

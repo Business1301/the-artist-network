@@ -41,13 +41,13 @@ export default function HomePage() {
   return (
     <>
       {/* 1. Navigation */}
-      <Suspense fallback={<Navbar initialUser={null} />}>
+      <Suspense fallback={<Navbar fallbackMode />}>
         <AuthNavbar />
       </Suspense>
 
       <main className="flex-1">
         {/* 2 & 3. Hero and Search */}
-        <Suspense fallback={<Hero user={null} />}>
+        <Suspense fallback={<Hero fallbackMode />}>
           <HomeAuthHero />
         </Suspense>
 
@@ -61,7 +61,7 @@ export default function HomePage() {
         <HowItWorks />
 
         {/* Interactive Dashboard Showcase for Artists & Restaurants */}
-        <Suspense fallback={<DashboardShowcase initialUser={null} />}>
+        <Suspense fallback={<DashboardShowcase fallbackMode />}>
           <HomeAuthShowcase />
         </Suspense>
 
@@ -69,7 +69,7 @@ export default function HomePage() {
         <OpportunitiesTeaser />
 
         {/* 8. For Businesses & Event Organizers */}
-        <Suspense fallback={<ForBusinesses user={null} />}>
+        <Suspense fallback={<ForBusinesses fallbackMode />}>
           <HomeAuthForBusinesses />
         </Suspense>
 
@@ -80,7 +80,7 @@ export default function HomePage() {
       </main>
 
       {/* 10. Footer */}
-      <Suspense fallback={<Footer user={null} />}>
+      <Suspense fallback={<Footer fallbackMode />}>
         <AuthFooter />
       </Suspense>
     </>

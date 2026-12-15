@@ -4,8 +4,10 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import type { User } from "@supabase/supabase-js";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/server";
+import { isSupabaseAuthCookieName } from "@/lib/supabase/authCookie";
 
 export type AppRole = "admin" | "artist" | "business" | "individual";
+export type AuthLookupStatus = "authenticated" | "unauthenticated" | "timeout";
 
 export interface VerifiedProfileRecord {
   id: string;
@@ -37,77 +39,111 @@ export interface VerifiedArtistEligibilityContext {
 
 const AUTH_GET_USER_TIMEOUT_MS = 4000;
 
-export function isSupabaseAuthCookieName(name: string): boolean {
-  return name.startsWith("sb-") && name.includes("-auth-token");
-}
-
 /**
- * Checks whether the incoming request has at least one Supabase auth cookie.
- * Allows anonymous requests to bail out cleanly without remote Auth calls.
+ * Checks whether the incoming request has at least one Supabase session cookie
+ * (excluding PKCE verifier artifacts). Allows anonymous requests to bail out
+ * cleanly without remote Auth calls.
  */
 export async function hasSupabaseAuthCookie(): Promise<boolean> {
   const cookieStore = await cookies();
   return cookieStore.getAll().some((c) => isSupabaseAuthCookieName(c.name));
 }
 
-async function getUserWithTimeout(
+async function getUserWithTimeoutStatus(
   supabase: Awaited<ReturnType<typeof createClient>>
-): Promise<User | null> {
+): Promise<{ status: AuthLookupStatus; user: User | null }> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const authPromise = supabase.auth.getUser();
-    const timeoutPromise = new Promise<null>((resolve) =>
-      setTimeout(() => resolve(null), AUTH_GET_USER_TIMEOUT_MS)
-    );
-    const result = await Promise.race([authPromise, timeoutPromise]);
-    if (!result || typeof result !== "object" || !("data" in result)) {
-      return null;
+    const authPromise = supabase.auth
+      .getUser()
+      .then((result) => ({ kind: "resolved" as const, result }));
+    const timeoutPromise = new Promise<{ kind: "timeout" }>((resolve) => {
+      timer = setTimeout(() => resolve({ kind: "timeout" }), AUTH_GET_USER_TIMEOUT_MS);
+    });
+
+    const outcome = await Promise.race([authPromise, timeoutPromise]);
+    if (outcome.kind === "timeout") {
+      return { status: "timeout", user: null };
     }
-    if (result.error || !result.data.user) {
-      return null;
+
+    const { result } = outcome;
+    if (!result || result.error || !result.data.user) {
+      return { status: "unauthenticated", user: null };
     }
-    return result.data.user;
+
+    return { status: "authenticated", user: result.data.user };
   } catch {
-    return null;
+    return { status: "unauthenticated", user: null };
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
 
 /**
- * Per-request memoized (`React.cache`) Supabase user verification.
- * Deduplicates `supabase.auth.getUser()` across layouts, pages, Navbar, Footer,
- * and server-invoked actions within the same request. Never shared across requests.
+ * Per-request memoized (`React.cache`) Supabase user verification preserving
+ * whether failure was due to confirmed signed-out vs transient timeout.
+ */
+export const getVerifiedAuthUserWithStatus = cache(
+  async (): Promise<{
+    status: AuthLookupStatus;
+    supabase: Awaited<ReturnType<typeof createClient>> | null;
+    user: User | null;
+  }> => {
+    if (!isSupabaseConfigured()) {
+      return { status: "unauthenticated", supabase: null, user: null };
+    }
+
+    const hasCookie = await hasSupabaseAuthCookie();
+    if (!hasCookie) {
+      return { status: "unauthenticated", supabase: null, user: null };
+    }
+
+    const supabase = await createClient();
+    const { status, user } = await getUserWithTimeoutStatus(supabase);
+    if (status !== "authenticated" || !user) {
+      return { status, supabase: status === "timeout" ? null : supabase, user: null };
+    }
+
+    return { status: "authenticated", supabase, user };
+  }
+);
+
+/**
+ * Per-request fail-closed Supabase user verification (`React.cache`).
+ * Returns null on BOTH unauthenticated requests AND transient timeouts so
+ * protected server guards never treat a timeout as authenticated.
  */
 export const getVerifiedAuthUser = cache(
   async (): Promise<{
     supabase: Awaited<ReturnType<typeof createClient>>;
     user: User | null;
   } | null> => {
-    if (!isSupabaseConfigured()) {
+    const res = await getVerifiedAuthUserWithStatus();
+    if (res.status !== "authenticated" || !res.supabase || !res.user) {
       return null;
     }
-
-    const hasCookie = await hasSupabaseAuthCookie();
-    if (!hasCookie) {
-      return null;
-    }
-
-    const supabase = await createClient();
-    const user = await getUserWithTimeout(supabase);
-    return { supabase, user };
+    return { supabase: res.supabase, user: res.user };
   }
 );
 
 /**
- * Per-request memoized (`React.cache`) user + `public.profiles` role check.
- * Always queries `public.profiles` — never trusts `user_metadata`.
+ * Per-request memoized (`React.cache`) user + `public.profiles` role check
+ * exposing whether lookup failed due to transient timeout vs unauthenticated state.
  */
-export const getVerifiedUserProfile = cache(
-  async (): Promise<VerifiedSessionContext | null> => {
-    const authCtx = await getVerifiedAuthUser();
-    if (!authCtx || !authCtx.user) {
-      return null;
+export const getVerifiedUserProfileWithStatus = cache(
+  async (): Promise<{
+    status: AuthLookupStatus;
+    context: VerifiedSessionContext | null;
+  }> => {
+    const authRes = await getVerifiedAuthUserWithStatus();
+    if (authRes.status === "timeout") {
+      return { status: "timeout", context: null };
+    }
+    if (authRes.status !== "authenticated" || !authRes.supabase || !authRes.user) {
+      return { status: "unauthenticated", context: null };
     }
 
-    const { supabase, user } = authCtx;
+    const { supabase, user } = authRes;
     try {
       const { data: profile, error } = await supabase
         .from("profiles")
@@ -116,21 +152,39 @@ export const getVerifiedUserProfile = cache(
         .single();
 
       if (error || !profile) {
-        return null;
+        return { status: "unauthenticated", context: null };
       }
 
       return {
-        supabase,
-        user,
-        profile: {
-          id: profile.id,
-          role: profile.role,
-          full_name: profile.full_name,
+        status: "authenticated",
+        context: {
+          supabase,
+          user,
+          profile: {
+            id: profile.id,
+            role: profile.role,
+            full_name: profile.full_name,
+          },
         },
       };
     } catch {
+      return { status: "timeout", context: null };
+    }
+  }
+);
+
+/**
+ * Per-request memoized (`React.cache`) user + `public.profiles` role check.
+ * Strictly fail-closed (`null` on any unauthenticated or timeout state).
+ * Always queries `public.profiles` — never trusts `user_metadata`.
+ */
+export const getVerifiedUserProfile = cache(
+  async (): Promise<VerifiedSessionContext | null> => {
+    const res = await getVerifiedUserProfileWithStatus();
+    if (res.status !== "authenticated" || !res.context) {
       return null;
     }
+    return res.context;
   }
 );
 
@@ -151,8 +205,13 @@ export async function requireRoleSessionOrRedirect<R extends AppRole>(
 }> {
   await connection();
 
-  const authCtx = await getVerifiedAuthUser();
-  if (!authCtx || !authCtx.user) {
+  const authRes = await getVerifiedAuthUserWithStatus();
+  if (authRes.status === "timeout") {
+    redirect(
+      `/login?redirectTo=${encodeURIComponent(returnPath)}&authTimeout=true`
+    );
+  }
+  if (authRes.status !== "authenticated" || !authRes.user) {
     redirect(`/login?redirectTo=${encodeURIComponent(returnPath)}`);
   }
 

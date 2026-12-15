@@ -3,12 +3,20 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { getCurrentUser, signOutAction, type CurrentUser } from "@/app/auth/actions";
+import {
+  signOutAction,
+  type AuthUserCheckStatus,
+  type CurrentUser,
+} from "@/app/auth/actions";
+import { useAuthSession } from "@/lib/auth/sessionContext";
+import { hasSupabaseAuthCookieInDocument } from "@/lib/supabase/authCookie";
 
 export type NavbarUser = CurrentUser;
 
 interface NavbarProps {
   initialUser?: NavbarUser | null;
+  initialAuthStatus?: AuthUserCheckStatus;
+  fallbackMode?: boolean;
 }
 
 const primaryNavLinks = [
@@ -64,11 +72,18 @@ function ActiveAwareNavLink({
   );
 }
 
-export default function Navbar({ initialUser }: NavbarProps) {
+export default function Navbar({
+  initialUser,
+  initialAuthStatus,
+  fallbackMode = false,
+}: NavbarProps) {
+  const sessionCtx = useAuthSession();
   const [menuOpen, setMenuOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const moreMenuRef = useRef<HTMLDivElement>(null);
+  const timeoutRetryAttemptedRef = useRef(false);
+  const bareMountCheckedRef = useRef(false);
 
   useEffect(() => {
     if (!moreOpen && !menuOpen) return;
@@ -98,76 +113,61 @@ export default function Navbar({ initialUser }: NavbarProps) {
     };
   }, [moreOpen, menuOpen]);
 
-  // Derive a stable user ID string for effect comparisons.
-  // `undefined` means SSR did not provide a value (public page).
-  // `null` means SSR confirmed the user is logged out.
-  // An object means SSR provided an authenticated user.
-  const initialUserId =
-    initialUser === undefined ? undefined : initialUser?.id ?? null;
-
-  // Never read localStorage during useState initializer — that causes hydration
-  // mismatch between SSR HTML and Client DOM, crashing React and causing an
-  // infinite reload loop in dev mode.
-  const [user, setUser] = useState<NavbarUser | null>(initialUser ?? null);
-
-  // Synchronously adjust state when SSR prop changes (React recommended pattern)
-  const [prevUserId, setPrevUserId] = useState(initialUserId);
-  if (initialUserId !== prevUserId) {
-    setPrevUserId(initialUserId);
-    setUser(initialUser ?? null);
-  }
-
-  // Ref used to prevent duplicate async getCurrentUser() calls.
-  const asyncFetchDoneRef = useRef(false);
-
-  // ── Sync effect: runs ONLY on client after hydration is complete ──
+  // Synchronize authoritative server verification into root UI continuity context after mount.
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      localStorage.removeItem("tan_auth_user");
-    }
+    if (!sessionCtx || fallbackMode) return;
 
     if (initialUser !== undefined) {
+      const resolvedStatus: AuthUserCheckStatus =
+        initialAuthStatus ?? (initialUser ? "authenticated" : "unauthenticated");
+      sessionCtx.syncFromServer(initialUser, resolvedStatus);
+
+      if (resolvedStatus === "timeout" && !timeoutRetryAttemptedRef.current) {
+        timeoutRetryAttemptedRef.current = true;
+        void sessionCtx.refreshAuthState();
+      }
       return;
     }
 
-    // SSR did not provide initialUser (e.g. client pages rendering <Navbar /> or cached pages).
-    // Skip Server Action auth call entirely if no Supabase auth cookie is present.
-    if (typeof document !== "undefined") {
-      const hasAuthCookie = document.cookie
-        .split(";")
-        .some((c) => {
-          const name = c.trim().split("=")[0];
-          return name.startsWith("sb-") && name.includes("-auth-token");
-        });
-      if (!hasAuthCookie) {
-        return;
-      }
+    if (bareMountCheckedRef.current) return;
+    bareMountCheckedRef.current = true;
+
+    if (sessionCtx.status === "authenticated" && sessionCtx.user) {
+      return;
     }
 
-    // Perform a single async DB verification call. The async callback is safe
-    // and does not trigger React's cascading render warning.
-    if (asyncFetchDoneRef.current) return;
-    asyncFetchDoneRef.current = true;
+    if (hasSupabaseAuthCookieInDocument()) {
+      void sessionCtx.refreshAuthState();
+    } else {
+      sessionCtx.syncFromServer(null, "unauthenticated");
+    }
+  }, [sessionCtx, fallbackMode, initialUser, initialAuthStatus]);
 
-    let isMounted = true;
+  // Determine display-only user & status without resetting authenticated state on fallback skeletons
+  let user: NavbarUser | null = null;
+  if (fallbackMode || initialUser === undefined) {
+    user = sessionCtx?.user ?? null;
+  } else if (initialUser) {
+    user = initialUser;
+  } else if (initialAuthStatus === "timeout") {
+    user = sessionCtx?.user ?? null;
+  } else {
+    user = null;
+  }
 
-    getCurrentUser()
-      .then((verified) => {
-        if (!isMounted) return;
-        setUser(verified);
-      })
-      .catch(() => {
-        if (isMounted) setUser(null);
-      });
+  const isAuthLoading =
+    !user &&
+    (fallbackMode || initialUser === undefined) &&
+    sessionCtx?.status === "loading";
 
-    return () => {
-      isMounted = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialUserId]);
+  const isAuthTimeout =
+    !user &&
+    (initialAuthStatus === "timeout" ||
+      (!fallbackMode && sessionCtx?.status === "timeout"));
 
   const handleSignOut = async () => {
     setIsLoggingOut(true);
+    sessionCtx?.markSignedOut();
 
     try {
       await signOutAction();
@@ -177,14 +177,12 @@ export default function Navbar({ initialUser }: NavbarProps) {
 
     if (typeof window !== "undefined") {
       localStorage.removeItem("tan_auth_user");
-      setUser(null);
       setIsLoggingOut(false);
       setMenuOpen(false);
       window.location.replace(`${window.location.origin}/`);
       return;
     }
 
-    setUser(null);
     setIsLoggingOut(false);
     setMenuOpen(false);
   };
@@ -363,8 +361,26 @@ export default function Navbar({ initialUser }: NavbarProps) {
                   {isLoggingOut ? "Signing out..." : "Log Out"}
                 </button>
               </div>
+            ) : isAuthLoading ? (
+              <div
+                aria-label="Verifying session"
+                className="flex items-center gap-2 shrink-0"
+              >
+                <div className="h-9 w-28 sm:w-36 rounded-lg bg-gray-100 border border-gray-200/70 animate-pulse" />
+              </div>
             ) : (
               <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+                {isAuthTimeout && (
+                  <button
+                    type="button"
+                    onClick={() => void sessionCtx?.refreshAuthState()}
+                    title="Temporary authentication timeout — click to retry session verification"
+                    className="hidden md:inline-flex items-center gap-1 h-9 px-2.5 rounded-lg border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <span>Retry session</span>
+                  </button>
+                )}
+
                 <Link
                   href="/login"
                   className="hidden min-[360px]:inline-flex items-center h-9 px-2 sm:px-2.5 rounded-lg text-xs sm:text-[13px] font-semibold text-gray-700 hover:text-blue-600 hover:bg-gray-100/70 transition-colors whitespace-nowrap shrink-0"
@@ -487,8 +503,21 @@ export default function Navbar({ initialUser }: NavbarProps) {
                   {isLoggingOut ? "Signing out..." : "Log Out"}
                 </button>
               </>
+            ) : isAuthLoading ? (
+              <div className="py-3 text-center text-xs font-semibold text-gray-500">
+                Verifying your session...
+              </div>
             ) : (
               <>
+                {isAuthTimeout && (
+                  <button
+                    type="button"
+                    onClick={() => void sessionCtx?.refreshAuthState()}
+                    className="w-full text-center py-2 rounded-xl border border-amber-200 bg-amber-50 text-amber-800 text-xs font-semibold"
+                  >
+                    Session check timed out · Retry verification
+                  </button>
+                )}
                 <Link
                   href="/login"
                   onClick={() => setMenuOpen(false)}

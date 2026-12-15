@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { signOutAction } from "@/app/auth/actions";
+import { useAuthSession } from "@/lib/auth/sessionContext";
 
 interface AdminNavbarProps {
   adminName: string;
@@ -11,6 +12,7 @@ interface AdminNavbarProps {
 }
 
 export default function AdminNavbar({ adminName, adminEmail }: AdminNavbarProps) {
+  const sessionCtx = useAuthSession();
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
@@ -24,6 +26,7 @@ export default function AdminNavbar({ adminName, adminEmail }: AdminNavbarProps)
 
   const handleSignOut = async () => {
     setIsSigningOut(true);
+    sessionCtx?.markSignedOut();
     if (typeof window !== "undefined") {
       localStorage.removeItem("tan_auth_user");
     }

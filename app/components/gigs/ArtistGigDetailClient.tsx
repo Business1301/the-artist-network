@@ -52,6 +52,11 @@ export default function ArtistGigDetailClient({
   eligibility,
 }: ArtistGigDetailClientProps) {
   const [gig, setGig] = useState<ArtistGigDetail>(initialGig);
+  const [prevInitialGig, setPrevInitialGig] = useState<ArtistGigDetail>(initialGig);
+  if (initialGig !== prevInitialGig) {
+    setPrevInitialGig(initialGig);
+    setGig(initialGig);
+  }
   const [showApplyModal, setShowApplyModal] = useState(false);
   const [confirmWithdraw, setConfirmWithdraw] = useState(false);
   const [isWithdrawing, setIsWithdrawing] = useState(false);

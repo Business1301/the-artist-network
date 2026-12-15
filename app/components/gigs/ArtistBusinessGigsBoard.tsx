@@ -59,8 +59,20 @@ export default function ArtistBusinessGigsBoard({
   loginRedirectPath = "/opportunities/business-gigs",
 }: ArtistBusinessGigsBoardProps) {
   const [gigs, setGigs] = useState<ArtistVisibleGig[]>(initialGigs);
+  const [prevInitialGigs, setPrevInitialGigs] =
+    useState<ArtistVisibleGig[]>(initialGigs);
+  if (initialGigs !== prevInitialGigs) {
+    setPrevInitialGigs(initialGigs);
+    setGigs(initialGigs);
+  }
   const [isLoading, setIsLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(initialLoadError);
+  const [prevInitialLoadError, setPrevInitialLoadError] =
+    useState<string | null>(initialLoadError);
+  if (initialLoadError !== prevInitialLoadError) {
+    setPrevInitialLoadError(initialLoadError);
+    setLoadError(initialLoadError);
+  }
   const [notice, setNotice] = useState<string | null>(null);
   const [applyingGig, setApplyingGig] = useState<ArtistVisibleGig | null>(null);
 

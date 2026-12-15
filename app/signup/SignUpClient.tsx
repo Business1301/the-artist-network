@@ -591,7 +591,7 @@ function SignUpForm({ initialRole = "artist", redirectTo }: SignUpClientProps) {
 export default function SignUpClient({ initialRole = "artist", redirectTo }: SignUpClientProps) {
   return (
     <>
-      <Navbar initialUser={null} />
+      <Navbar initialUser={null} initialAuthStatus="unauthenticated" />
 
       <main className="min-h-screen bg-gray-50 flex flex-col justify-center pt-24 pb-16 px-4 sm:px-6 lg:px-8">
         <Suspense fallback={<div className="text-center text-xs text-gray-400 py-12">Loading form...</div>}>
@@ -599,7 +599,7 @@ export default function SignUpClient({ initialRole = "artist", redirectTo }: Sig
         </Suspense>
       </main>
 
-      <Footer user={null} />
+      <Footer user={null} authStatus="unauthenticated" />
     </>
   );
 }

@@ -25,6 +25,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
       ? resolvedSearchParams.redirect
       : undefined;
   const isUnauthorized = resolvedSearchParams.unauthorized === "true";
+  const isAuthTimeout = resolvedSearchParams.authTimeout === "true";
 
   if (currentUser) {
     // Authenticated users navigating to /login must be redirected to their dashboard
@@ -37,6 +38,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
     <LoginClient
       redirectTo={rawRedirectTo}
       isUnauthorized={isUnauthorized}
+      isAuthTimeout={isAuthTimeout}
     />
   );
 }

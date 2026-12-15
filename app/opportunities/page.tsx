@@ -105,13 +105,13 @@ export default function OpportunitiesPage({
 }) {
   return (
     <>
-      <Suspense fallback={<Navbar initialUser={null} />}>
+      <Suspense fallback={<Navbar fallbackMode />}>
         <AuthNavbar />
       </Suspense>
       <Suspense fallback={<DashboardPanelSkeleton />}>
         <OpportunitiesContent searchParams={searchParams} />
       </Suspense>
-      <Suspense fallback={<Footer user={null} />}>
+      <Suspense fallback={<Footer fallbackMode />}>
         <AuthFooter />
       </Suspense>
     </>

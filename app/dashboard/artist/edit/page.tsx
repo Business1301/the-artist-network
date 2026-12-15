@@ -16,6 +16,7 @@ async function EditProfileLoader() {
 
   return (
     <EditProfileClient
+      key={verifiedArtist.id}
       initialUserId={verifiedArtist.id}
       initialUserEmail={verifiedArtist.email || null}
       initialProfile={profileRes.success ? profileRes.profile || null : null}

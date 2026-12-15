@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist } from "next/font/google";
 import AuthUrlSanitizer from "@/app/components/AuthUrlSanitizer";
 import { NavigationFeedback } from "@/app/components/NavigationFeedback";
+import { AuthSessionProvider } from "@/lib/auth/sessionContext";
 import "./globals.css";
 
 const geist = Geist({
@@ -23,9 +24,11 @@ export default function RootLayout({
   return (
     <html lang="en" data-scroll-behavior="smooth" className={`${geist.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col bg-white text-gray-900">
-        <NavigationFeedback />
-        <AuthUrlSanitizer />
-        {children}
+        <AuthSessionProvider>
+          <NavigationFeedback />
+          <AuthUrlSanitizer />
+          {children}
+        </AuthSessionProvider>
       </body>
     </html>
   );
