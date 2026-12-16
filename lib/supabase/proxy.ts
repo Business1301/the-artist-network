@@ -158,12 +158,6 @@ export async function updateSession(request: NextRequest) {
     request.method === "POST" && request.headers.has("next-action");
   const isNavigationMethod =
     request.method === "GET" || request.method === "HEAD";
-  const isRouterPrefetch =
-    request.headers.get("next-router-prefetch") === "1" ||
-    request.headers.get("purpose") === "prefetch" ||
-    (request.headers.get("sec-purpose") || "")
-      .toLowerCase()
-      .includes("prefetch");
   const isStaticPublicCdnPath = isStaticPublicCdnPathname(pathname);
   const staticPublicVary = isStaticPublicCdnPath
     ? getStaticPublicNetlifyVary()
@@ -204,14 +198,10 @@ export async function updateSession(request: NextRequest) {
     return applyPrivateNoStoreHeaders(supabaseResponse, staticPublicVary);
   }
 
-  // Avoid triggering remote auth API storms during idle background <Link> prefetches
-  // to non-protected public routes. Actual navigations and protected routes always verify via getUser().
-  if (
-    isRouterPrefetch &&
-    isNavigationMethod &&
-    !isServerActionPost &&
-    !protectedRoute
-  ) {
+  // Do not run remote Supabase Auth round trips on public routes (GET/HEAD).
+  // Public pages verify auth lazily on the client or inside streaming Suspense boundaries,
+  // while Server Action POSTs and protected routes always verify via getUser().
+  if (!protectedRoute && !isServerActionPost) {
     return applyPrivateNoStoreHeaders(supabaseResponse, staticPublicVary);
   }
 

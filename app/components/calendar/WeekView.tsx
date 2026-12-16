@@ -8,6 +8,7 @@ import {
   utcIsoToIstTimeStr,
   getTodayIstDateStr,
 } from "@/lib/calendar/utils";
+import { useNowMs } from "@/lib/gigs/useNowMs";
 import EventBadge from "./EventBadge";
 
 interface WeekViewProps {
@@ -55,6 +56,7 @@ export default function WeekView({
 }: WeekViewProps) {
   const days: WeekGridDay[] = getDaysInWeekGrid(anchorDateStr);
   const todayStr = getTodayIstDateStr();
+  const nowMs = useNowMs();
 
   // Separate all-day events from timed events
   const allDayEvents = events.filter(isAllDayOrMultiDay);
@@ -177,11 +179,11 @@ export default function WeekView({
                 ))}
 
                 {/* Today line */}
-                {day.dateStr === todayStr && (
+                {day.dateStr === todayStr && nowMs > 0 && (
                   <div
                     className="absolute left-0 right-0 border-t-2 border-purple-500 z-10"
                     style={{
-                      top: `${timeToGridPercent(new Date().toISOString()) * GRID_HEIGHT_PX / 100}px`,
+                      top: `${timeToGridPercent(new Date(nowMs).toISOString()) * GRID_HEIGHT_PX / 100}px`,
                     }}
                   />
                 )}

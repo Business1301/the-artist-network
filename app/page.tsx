@@ -9,26 +9,15 @@ import OpportunitiesTeaser from "./components/OpportunitiesTeaser";
 import ForBusinesses from "./components/ForBusinesses";
 import ArtistCTA from "./components/ArtistCTA";
 import Footer from "./components/Footer";
-import { AuthNavbar, AuthFooter } from "./components/AuthShellWrappers";
+import { PublicNavbar } from "./components/AuthShellWrappers";
 import { getCurrentUser } from "./auth/actions";
 import { getCurrentArtistStatus } from "@/lib/data/artists";
-
-async function HomeAuthHero() {
-  const currentUser = await getCurrentUser();
-  return <Hero user={currentUser} />;
-}
-
-async function HomeAuthShowcase() {
-  const currentUser = await getCurrentUser();
-  return <DashboardShowcase initialUser={currentUser} />;
-}
-
-async function HomeAuthForBusinesses() {
-  const currentUser = await getCurrentUser();
-  return <ForBusinesses user={currentUser} />;
-}
+import { hasSupabaseAuthCookie } from "@/lib/supabase/authCache";
 
 async function HomeAuthCTA() {
+  if (!(await hasSupabaseAuthCookie())) {
+    return <ArtistCTA user={null} artistStatus={null} />;
+  }
   const currentUser = await getCurrentUser();
   const artistStatus =
     currentUser?.role === "artist"
@@ -42,14 +31,12 @@ export default function HomePage() {
     <>
       {/* 1. Navigation */}
       <Suspense fallback={<Navbar fallbackMode />}>
-        <AuthNavbar />
+        <PublicNavbar />
       </Suspense>
 
       <main className="flex-1">
         {/* 2 & 3. Hero and Search */}
-        <Suspense fallback={<Hero fallbackMode />}>
-          <HomeAuthHero />
-        </Suspense>
+        <Hero fallbackMode />
 
         {/* 4. Browse Categories */}
         <ArtistCategories />
@@ -61,17 +48,13 @@ export default function HomePage() {
         <HowItWorks />
 
         {/* Interactive Dashboard Showcase for Artists & Restaurants */}
-        <Suspense fallback={<DashboardShowcase fallbackMode />}>
-          <HomeAuthShowcase />
-        </Suspense>
+        <DashboardShowcase fallbackMode />
 
         {/* 7. Opportunities Teaser */}
         <OpportunitiesTeaser />
 
         {/* 8. For Businesses & Event Organizers */}
-        <Suspense fallback={<ForBusinesses fallbackMode />}>
-          <HomeAuthForBusinesses />
-        </Suspense>
+        <ForBusinesses fallbackMode />
 
         {/* 9. Artist Call to Action */}
         <Suspense fallback={<ArtistCTA user={null} artistStatus={null} />}>
@@ -80,9 +63,7 @@ export default function HomePage() {
       </main>
 
       {/* 10. Footer */}
-      <Suspense fallback={<Footer fallbackMode />}>
-        <AuthFooter />
-      </Suspense>
+      <Footer fallbackMode />
     </>
   );
 }

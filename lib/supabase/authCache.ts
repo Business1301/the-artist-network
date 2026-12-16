@@ -98,6 +98,8 @@ export const getVerifiedAuthUserWithStatus = cache(
       return { status: "unauthenticated", supabase: null, user: null };
     }
 
+    await connection();
+
     const supabase = await createClient();
     const { status, user } = await getUserWithTimeoutStatus(supabase);
     if (status !== "authenticated" || !user) {

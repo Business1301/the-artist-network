@@ -4,11 +4,12 @@ import { connection } from "next/server";
 import type { Metadata } from "next";
 import Navbar from "@/app/components/Navbar";
 import Footer from "@/app/components/Footer";
-import { AuthNavbar, AuthFooter } from "@/app/components/AuthShellWrappers";
+import { PublicNavbar } from "@/app/components/AuthShellWrappers";
 import ArtistCard from "@/app/components/ArtistCard";
 import DirectoryFilters from "@/app/components/DirectoryFilters";
 import ArtistCTA from "@/app/components/ArtistCTA";
 import { getCurrentUser } from "@/app/auth/actions";
+import { hasSupabaseAuthCookie } from "@/lib/supabase/authCache";
 import {
   getPublishedArtists,
   getPublishedCategoriesAndCities,
@@ -79,16 +80,35 @@ function parsePriceRange(priceSlug?: string): { minPrice?: number; maxPrice?: nu
   }
 }
 
-async function DirectoryContent({ searchParams }: PageProps) {
-  await connection();
-  const [params, currentUser] = await Promise.all([
-    searchParams,
-    getCurrentUser(),
-  ]);
+async function PublicDirectoryCTA() {
+  if (!(await hasSupabaseAuthCookie())) {
+    return (
+      <ArtistCTA
+        user={null}
+        artistStatus={null}
+        variant="embedded"
+        className="mt-16"
+      />
+    );
+  }
+  const currentUser = await getCurrentUser();
   const artistStatus =
     currentUser?.role === "artist"
       ? await getCurrentArtistStatus(currentUser.id)
       : null;
+  return (
+    <ArtistCTA
+      user={currentUser}
+      artistStatus={artistStatus}
+      variant="embedded"
+      className="mt-16"
+    />
+  );
+}
+
+async function DirectoryContent({ searchParams }: PageProps) {
+  await connection();
+  const params = await searchParams;
 
   const { minPrice, maxPrice } = parsePriceRange(params.price);
   const currentPage = Math.max(1, Number(params.page) || 1);
@@ -339,12 +359,18 @@ async function DirectoryContent({ searchParams }: PageProps) {
         )}
 
         {/* Bottom Call to Action */}
-        <ArtistCTA
-          user={currentUser}
-          artistStatus={artistStatus}
-          variant="embedded"
-          className="mt-16"
-        />
+        <Suspense
+          fallback={
+            <ArtistCTA
+              user={null}
+              artistStatus={null}
+              variant="embedded"
+              className="mt-16"
+            />
+          }
+        >
+          <PublicDirectoryCTA />
+        </Suspense>
 
       </div>
     </main>
@@ -372,14 +398,12 @@ export default function ArtistsPage(props: PageProps) {
   return (
     <>
       <Suspense fallback={<Navbar fallbackMode />}>
-        <AuthNavbar />
+        <PublicNavbar />
       </Suspense>
       <Suspense fallback={<DirectoryLoadingSkeleton />}>
         <DirectoryContent searchParams={props.searchParams} />
       </Suspense>
-      <Suspense fallback={<Footer fallbackMode />}>
-        <AuthFooter />
-      </Suspense>
+      <Footer fallbackMode />
     </>
   );
 }

@@ -5,14 +5,18 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import Navbar from "@/app/components/Navbar";
 import Footer from "@/app/components/Footer";
-import { AuthNavbar, AuthFooter } from "@/app/components/AuthShellWrappers";
+import { PublicNavbar } from "@/app/components/AuthShellWrappers";
 import ShareArtistButton from "@/app/components/ShareArtistButton";
 import ArtistSocialLinks from "@/app/components/ArtistSocialLinks";
 import BookingEnquirySection from "@/app/components/BookingEnquirySection";
 import SafeOptimizedImage from "@/app/components/SafeOptimizedImage";
-import { getPublicArtistBySlug } from "@/app/actions/artist";
+import {
+  getPublicArtistBySlug,
+  type ArtistProfileData,
+} from "@/app/actions/artist";
 import { getCachedPublishedArtistShowcase } from "@/lib/data/artists";
 import { getCurrentUser } from "@/app/auth/actions";
+import { hasSupabaseAuthCookie } from "@/lib/supabase/authCache";
 
 export const instant = false;
 
@@ -60,9 +64,118 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   };
 }
 
+function PricingGuestRow({ profile }: { profile: ArtistProfileData }) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <Link
+        href={`/login?redirectTo=/artists/${profile.slug}`}
+        className="text-sm sm:text-base font-semibold text-gray-800 hover:text-blue-600 transition-colors"
+      >
+        Login as Client to check prices!
+      </Link>
+
+      {/* Circular Info Icon */}
+      <Link
+        href={`/login?redirectTo=/artists/${profile.slug}`}
+        className="w-6 h-6 rounded-full border-2 border-blue-400 text-blue-500 hover:border-blue-600 flex items-center justify-center text-xs font-bold transition-colors"
+        title="Login to view rates and booking fees"
+      >
+        ℹ
+      </Link>
+    </div>
+  );
+}
+
+async function ArtistPricingCallout({ profile }: { profile: ArtistProfileData }) {
+  const hasCookie = await hasSupabaseAuthCookie();
+  if (!hasCookie) {
+    return <PricingGuestRow profile={profile} />;
+  }
+
+  const currentUser = await getCurrentUser();
+  if (!currentUser) {
+    return <PricingGuestRow profile={profile} />;
+  }
+
+  return (
+    <div className="flex items-center justify-between gap-3">
+      {currentUser.role === "business" ? (
+        <>
+          <div className="text-sm sm:text-base font-bold text-gray-900">
+            {profile.starting_price ? (
+              <span>
+                Starting from{" "}
+                <span className="text-emerald-700">
+                  ₹{profile.starting_price.toLocaleString("en-IN")}
+                </span>
+                {profile.pricing_unit ? ` / ${profile.pricing_unit}` : ""}
+              </span>
+            ) : (
+              <span className="text-gray-600 font-medium">Indicative rate on enquiry</span>
+            )}
+          </div>
+          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 uppercase tracking-wider">
+            Verified Client View
+          </span>
+        </>
+      ) : currentUser.role === "artist" ? (
+        <>
+          <div className="text-xs sm:text-sm text-gray-600">
+            Indicative Rate:{" "}
+            <span className="font-semibold text-gray-800">
+              {profile.starting_price
+                ? `₹${profile.starting_price.toLocaleString("en-IN")}${profile.pricing_unit ? ` / ${profile.pricing_unit}` : ""}`
+                : "Available on enquiry"}
+            </span>
+          </div>
+          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-100 text-purple-800 border border-purple-200 uppercase tracking-wider">
+            Artist View
+          </span>
+        </>
+      ) : (
+        <>
+          <div className="text-xs sm:text-sm text-gray-600">
+            Starting Rate:{" "}
+            <span className="font-semibold text-gray-800">
+              {profile.starting_price
+                ? `₹${profile.starting_price.toLocaleString("en-IN")}${profile.pricing_unit ? ` / ${profile.pricing_unit}` : ""}`
+                : "Not specified"}
+            </span>
+          </div>
+          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-100 text-purple-800 border border-purple-200 uppercase tracking-wider">
+            Admin View
+          </span>
+        </>
+      )}
+    </div>
+  );
+}
+
+async function ArtistBookingSection({
+  artistId,
+  artistSlug,
+  artistStageName,
+}: {
+  artistId: string;
+  artistSlug: string;
+  artistStageName: string;
+}) {
+  const hasCookie = await hasSupabaseAuthCookie();
+  const currentUser = hasCookie ? await getCurrentUser() : null;
+
+  return (
+    <BookingEnquirySection
+      artistId={artistId}
+      artistSlug={artistSlug}
+      artistStageName={artistStageName}
+      currentUser={currentUser}
+    />
+  );
+}
+
 async function ArtistProfileContent({ params }: PageProps) {
   await connection();
-  const [{ slug }, currentUser] = await Promise.all([params, getCurrentUser()]);
+  const { slug } = await params;
   const { profile, portfolio, isOwnerPreview } = await getPublicArtistBySlug(slug);
 
   if (!profile) {
@@ -246,84 +359,34 @@ async function ArtistProfileContent({ params }: PageProps) {
             <div className="border-t border-gray-100 my-5" />
 
             {/* Pricing / Client Check Callout */}
-            <div className="flex items-center justify-between gap-3">
-              {!currentUser ? (
-                <>
-                  <Link
-                    href={`/login?redirectTo=/artists/${profile.slug}`}
-                    className="text-sm sm:text-base font-semibold text-gray-800 hover:text-blue-600 transition-colors"
-                  >
-                    Login as Client to check prices!
-                  </Link>
-
-                  {/* Circular Info Icon */}
-                  <Link
-                    href={`/login?redirectTo=/artists/${profile.slug}`}
-                    className="w-6 h-6 rounded-full border-2 border-blue-400 text-blue-500 hover:border-blue-600 flex items-center justify-center text-xs font-bold transition-colors"
-                    title="Login to view rates and booking fees"
-                  >
-                    ℹ
-                  </Link>
-                </>
-              ) : currentUser.role === "business" ? (
-                <>
-                  <div className="text-sm sm:text-base font-bold text-gray-900">
-                    {profile.starting_price ? (
-                      <span>
-                        Starting from{" "}
-                        <span className="text-emerald-700">
-                          ₹{profile.starting_price.toLocaleString("en-IN")}
-                        </span>
-                        {profile.pricing_unit ? ` / ${profile.pricing_unit}` : ""}
-                      </span>
-                    ) : (
-                      <span className="text-gray-600 font-medium">Indicative rate on enquiry</span>
-                    )}
-                  </div>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 uppercase tracking-wider">
-                    Verified Client View
-                  </span>
-                </>
-              ) : currentUser.role === "artist" ? (
-                <>
-                  <div className="text-xs sm:text-sm text-gray-600">
-                    Indicative Rate:{" "}
-                    <span className="font-semibold text-gray-800">
-                      {profile.starting_price
-                        ? `₹${profile.starting_price.toLocaleString("en-IN")}${profile.pricing_unit ? ` / ${profile.pricing_unit}` : ""}`
-                        : "Available on enquiry"}
-                    </span>
-                  </div>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-100 text-purple-800 border border-purple-200 uppercase tracking-wider">
-                    Artist View
-                  </span>
-                </>
-              ) : (
-                <>
-                  <div className="text-xs sm:text-sm text-gray-600">
-                    Starting Rate:{" "}
-                    <span className="font-semibold text-gray-800">
-                      {profile.starting_price
-                        ? `₹${profile.starting_price.toLocaleString("en-IN")}${profile.pricing_unit ? ` / ${profile.pricing_unit}` : ""}`
-                        : "Not specified"}
-                    </span>
-                  </div>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-100 text-purple-800 border border-purple-200 uppercase tracking-wider">
-                    Admin View
-                  </span>
-                </>
-              )}
-            </div>
+            <Suspense
+              fallback={
+                <div className="flex items-center justify-between gap-3">
+                  <div className="h-5 w-48 bg-gray-100 rounded animate-pulse" />
+                  <div className="w-6 h-6 rounded-full bg-gray-100 animate-pulse" />
+                </div>
+              }
+            >
+              <ArtistPricingCallout profile={profile} />
+            </Suspense>
           </div>
         </div>
 
         {/* BOOKING ENQUIRY INTERFACE (Phase 5.1 Stage 3) */}
-        <BookingEnquirySection
-          artistId={profile.id}
-          artistSlug={profile.slug}
-          artistStageName={profile.stage_name}
-          currentUser={currentUser}
-        />
+        <Suspense
+          fallback={
+            <section className="mb-10 bg-white rounded-2xl border border-gray-200/90 shadow-sm p-5 sm:p-6">
+              <div className="h-6 w-52 bg-gray-100 rounded animate-pulse mb-2" />
+              <div className="h-4 w-72 bg-gray-100 rounded animate-pulse" />
+            </section>
+          }
+        >
+          <ArtistBookingSection
+            artistId={profile.id}
+            artistSlug={profile.slug}
+            artistStageName={profile.stage_name}
+          />
+        </Suspense>
 
         {/* SECTION: ABOUT matching Screenshots 2 & 3 */}
         <section className="mb-10">
@@ -516,14 +579,12 @@ export default function PublicArtistProfilePage({ params }: PageProps) {
   return (
     <>
       <Suspense fallback={<Navbar fallbackMode />}>
-        <AuthNavbar />
+        <PublicNavbar />
       </Suspense>
       <Suspense fallback={<ProfileLoadingSkeleton />}>
         <ArtistProfileContent params={params} />
       </Suspense>
-      <Suspense fallback={<Footer fallbackMode />}>
-        <AuthFooter />
-      </Suspense>
+      <Footer fallbackMode />
     </>
   );
 }

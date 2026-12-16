@@ -74,6 +74,7 @@ export function AuthSessionProvider({ children }: { children: React.ReactNode })
       if (serverStatus === "authenticated" && nextUser) {
         const switchedAccount =
           userRef.current !== null && userRef.current.id !== nextUser.id;
+        userRef.current = nextUser;
         setUser((prev) =>
           prev &&
           prev.id === nextUser.id &&
@@ -97,6 +98,7 @@ export function AuthSessionProvider({ children }: { children: React.ReactNode })
       }
 
       // Confirmed signed out by server
+      userRef.current = null;
       setUser(null);
       setStatus("unauthenticated");
     },
@@ -104,6 +106,7 @@ export function AuthSessionProvider({ children }: { children: React.ReactNode })
   );
 
   const markSignedOut = useCallback(() => {
+    userRef.current = null;
     setUser(null);
     setStatus("unauthenticated");
     broadcastAuthEvent("SIGNED_OUT", null);
@@ -143,6 +146,7 @@ export function AuthSessionProvider({ children }: { children: React.ReactNode })
           const payload = event.data as { type?: string; userId?: string | null } | null;
           if (!payload) return;
           if (payload.type === "SIGNED_OUT") {
+            userRef.current = null;
             setUser(null);
             setStatus("unauthenticated");
             router.refresh();
@@ -177,6 +181,7 @@ export function AuthSessionProvider({ children }: { children: React.ReactNode })
 
       if (event === "SIGNED_OUT") {
         const hadUser = userRef.current !== null;
+        userRef.current = null;
         setUser(null);
         setStatus("unauthenticated");
         if (hadUser) {

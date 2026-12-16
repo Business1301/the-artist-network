@@ -15,7 +15,7 @@ export type NavbarUser = CurrentUser;
 
 interface NavbarProps {
   initialUser?: NavbarUser | null;
-  initialAuthStatus?: AuthUserCheckStatus;
+  initialAuthStatus?: AuthUserCheckStatus | "loading";
   fallbackMode?: boolean;
 }
 
@@ -119,7 +119,11 @@ export default function Navbar({
 
     if (initialUser !== undefined) {
       const resolvedStatus: AuthUserCheckStatus =
-        initialAuthStatus ?? (initialUser ? "authenticated" : "unauthenticated");
+        initialAuthStatus && initialAuthStatus !== "loading"
+          ? initialAuthStatus
+          : initialUser
+            ? "authenticated"
+            : "unauthenticated";
       sessionCtx.syncFromServer(initialUser, resolvedStatus);
 
       if (resolvedStatus === "timeout" && !timeoutRetryAttemptedRef.current) {
@@ -158,7 +162,9 @@ export default function Navbar({
   const isAuthLoading =
     !user &&
     (fallbackMode || initialUser === undefined) &&
-    sessionCtx?.status === "loading";
+    (sessionCtx?.status === "loading" ||
+      initialAuthStatus === "loading" ||
+      (fallbackMode && (!sessionCtx || sessionCtx.status === "unknown")));
 
   const isAuthTimeout =
     !user &&

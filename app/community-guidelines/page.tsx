@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import Navbar from "@/app/components/Navbar";
 import Footer from "@/app/components/Footer";
-import { AuthNavbar, AuthFooter } from "@/app/components/AuthShellWrappers";
+import { PublicNavbar } from "@/app/components/AuthShellWrappers";
 
 export const metadata = {
   title: "Community Guidelines | The Artist Network",
@@ -14,7 +14,7 @@ export default function CommunityGuidelinesPage() {
   return (
     <>
       <Suspense fallback={<Navbar fallbackMode />}>
-        <AuthNavbar />
+        <PublicNavbar />
       </Suspense>
 
       <main className="min-h-screen bg-white text-gray-900 pt-24 pb-20">
@@ -179,9 +179,7 @@ export default function CommunityGuidelinesPage() {
         </div>
       </main>
 
-      <Suspense fallback={<Footer fallbackMode />}>
-        <AuthFooter />
-      </Suspense>
+      <Footer fallbackMode />
     </>
   );
 }
