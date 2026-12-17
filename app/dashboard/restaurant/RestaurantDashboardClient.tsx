@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useRef } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { BookingEnquiryWithDetails } from "@/lib/enquiries/types";
@@ -33,13 +33,22 @@ const BusinessProfileSettingsModal = dynamic(
   { ssr: false }
 );
 
+type DashboardTab =
+  | "lineup"
+  | "enquiries"
+  | "gigs"
+  | "verification"
+  | "partnership"
+  | "shortlist"
+  | "specs";
+
 interface RestaurantDashboardClientProps {
   initialUserEmail: string | null;
   initialEnquiries: BookingEnquiryWithDetails[];
-  initialGigs: BusinessPostedGig[];
-  initialGigsError: string | null;
+  initialGigs?: BusinessPostedGig[] | null;
+  initialGigsError?: string | null;
   initialProfile: BusinessOwnProfile | null;
-  initialVerificationApps: BusinessVerificationApplication[];
+  initialVerificationApps?: BusinessVerificationApplication[] | null;
 }
 
 // ⚠️ MOCK DEMONSTRATION DATA for non-enquiry sections only
@@ -107,20 +116,12 @@ const mockSavedArtists = [
 export default function RestaurantDashboardClient({
   initialUserEmail,
   initialEnquiries,
-  initialGigs,
-  initialGigsError,
+  initialGigs = null,
+  initialGigsError = null,
   initialProfile,
-  initialVerificationApps,
+  initialVerificationApps = null,
 }: RestaurantDashboardClientProps) {
-  const [activeTab, setActiveTab] = useState<
-    | "lineup"
-    | "enquiries"
-    | "gigs"
-    | "verification"
-    | "partnership"
-    | "shortlist"
-    | "specs"
-  >("enquiries");
+  const [activeTab, setActiveTab] = useState<DashboardTab>("enquiries");
   const [showGigModal, setShowGigModal] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [editingGig, setEditingGig] = useState<BusinessPostedGig | null>(null);
@@ -140,47 +141,88 @@ export default function RestaurantDashboardClient({
     setMyProfile(initialProfile);
   }
 
-  const [verificationApps, setVerificationApps] =
-    useState<BusinessVerificationApplication[]>(initialVerificationApps);
-  const [prevInitialApps, setPrevInitialApps] =
-    useState<BusinessVerificationApplication[]>(initialVerificationApps);
-  if (initialVerificationApps !== prevInitialApps) {
-    setPrevInitialApps(initialVerificationApps);
-    setVerificationApps(initialVerificationApps);
-  }
+  const [verificationApps, setVerificationApps] = useState<
+    BusinessVerificationApplication[]
+  >(() => (Array.isArray(initialVerificationApps) ? initialVerificationApps : []));
+  const [hasLoadedVerificationApps, setHasLoadedVerificationApps] = useState<boolean>(
+    () => Array.isArray(initialVerificationApps)
+  );
+  const [isLoadingVerificationApps, setIsLoadingVerificationApps] = useState(false);
+  const [verificationError, setVerificationError] = useState<string | null>(null);
+  const verificationLoadedRef = useRef<boolean>(
+    Array.isArray(initialVerificationApps)
+  );
+  const verificationInFlightRef = useRef<Promise<void> | null>(null);
 
   const enquiries = initialEnquiries;
   const isLoadingEnquiries = false;
 
-  const [postedGigs, setPostedGigs] = useState<BusinessPostedGig[]>(initialGigs);
-  const [prevInitialGigs, setPrevInitialGigs] =
-    useState<BusinessPostedGig[]>(initialGigs);
-  if (initialGigs !== prevInitialGigs) {
-    setPrevInitialGigs(initialGigs);
-    setPostedGigs(initialGigs);
-  }
-
+  const [postedGigs, setPostedGigs] = useState<BusinessPostedGig[]>(() =>
+    Array.isArray(initialGigs) ? initialGigs : []
+  );
+  const [hasLoadedGigs, setHasLoadedGigs] = useState<boolean>(() =>
+    Array.isArray(initialGigs)
+  );
   const [isLoadingGigs, setIsLoadingGigs] = useState(false);
-  const [gigsError, setGigsError] = useState<string | null>(initialGigsError);
-  const [prevInitialGigsError, setPrevInitialGigsError] =
-    useState<string | null>(initialGigsError);
-  if (initialGigsError !== prevInitialGigsError) {
-    setPrevInitialGigsError(initialGigsError);
-    setGigsError(initialGigsError);
-  }
+  const [gigsError, setGigsError] = useState<string | null>(
+    initialGigsError ?? null
+  );
+  const gigsLoadedRef = useRef<boolean>(Array.isArray(initialGigs));
+  const gigsInFlightRef = useRef<Promise<void> | null>(null);
 
-  const loadMyProfile = useCallback(async () => {
-    const [profRes, appsRes] = await Promise.all([
-      getMyBusinessProfileAction(),
-      getMyBusinessVerificationApplicationsAction(),
-    ]);
+  const refreshMyProfile = useCallback(async () => {
+    const profRes = await getMyBusinessProfileAction();
     if (profRes.success) {
       setMyProfile(profRes.data ?? null);
     }
-    if (appsRes.success && appsRes.data) {
-      setVerificationApps(appsRes.data);
-    }
   }, []);
+
+  const fetchVerificationApps = useCallback(async (forceRefresh: boolean) => {
+    if (!forceRefresh && verificationLoadedRef.current) {
+      return;
+    }
+    if (verificationInFlightRef.current) {
+      if (!forceRefresh) {
+        return verificationInFlightRef.current;
+      }
+      await verificationInFlightRef.current.catch(() => undefined);
+    }
+
+    setIsLoadingVerificationApps(true);
+    setVerificationError(null);
+    const work = (async () => {
+      try {
+        const appsRes = await getMyBusinessVerificationApplicationsAction();
+        if (appsRes.success && appsRes.data) {
+          setVerificationApps(appsRes.data);
+          setVerificationError(null);
+          verificationLoadedRef.current = true;
+          setHasLoadedVerificationApps(true);
+        } else {
+          setVerificationError(
+            appsRes.error || "Unable to load business verification applications."
+          );
+        }
+      } catch {
+        setVerificationError("Unable to load business verification applications.");
+      } finally {
+        verificationInFlightRef.current = null;
+        setIsLoadingVerificationApps(false);
+      }
+    })();
+
+    verificationInFlightRef.current = work;
+    return work;
+  }, []);
+
+  const ensureVerificationAppsLoaded = useCallback(
+    () => fetchVerificationApps(false),
+    [fetchVerificationApps]
+  );
+
+  const refreshVerificationAndProfile = useCallback(async () => {
+    await Promise.all([refreshMyProfile(), fetchVerificationApps(true)]);
+  }, [refreshMyProfile, fetchVerificationApps]);
 
   const handleToggleDirectoryVisibility = useCallback(async () => {
     if (
@@ -207,26 +249,71 @@ export default function RestaurantDashboardClient({
         return;
       }
       setGigBanner(res.message || null);
-      await loadMyProfile();
+      await refreshMyProfile();
     } catch {
       setMyProfile(prevProfile);
       setVisibilityError("Unable to update Visible to Artists toggle.");
     } finally {
       setIsTogglingVisibility(false);
     }
-  }, [myProfile, isTogglingVisibility, loadMyProfile]);
+  }, [myProfile, isTogglingVisibility, refreshMyProfile]);
 
-  const loadPostedGigs = useCallback(async () => {
-    setIsLoadingGigs(true);
-    const gigRes = await getBusinessPostedGigsAction();
-    if (gigRes.success && gigRes.data) {
-      setPostedGigs(gigRes.data);
-      setGigsError(null);
-    } else {
-      setGigsError(gigRes.error || "Unable to load posted gigs.");
+  const fetchPostedGigs = useCallback(async (forceRefresh: boolean) => {
+    if (!forceRefresh && gigsLoadedRef.current) {
+      return;
     }
-    setIsLoadingGigs(false);
+    if (gigsInFlightRef.current) {
+      if (!forceRefresh) {
+        return gigsInFlightRef.current;
+      }
+      await gigsInFlightRef.current.catch(() => undefined);
+    }
+
+    setIsLoadingGigs(true);
+    const work = (async () => {
+      try {
+        const gigRes = await getBusinessPostedGigsAction();
+        if (gigRes.success && gigRes.data) {
+          setPostedGigs(gigRes.data);
+          setGigsError(null);
+          gigsLoadedRef.current = true;
+          setHasLoadedGigs(true);
+        } else {
+          setGigsError(gigRes.error || "Unable to load posted gigs.");
+        }
+      } catch {
+        setGigsError("Unable to load posted gigs.");
+      } finally {
+        gigsInFlightRef.current = null;
+        setIsLoadingGigs(false);
+      }
+    })();
+
+    gigsInFlightRef.current = work;
+    return work;
   }, []);
+
+  const ensurePostedGigsLoaded = useCallback(
+    () => fetchPostedGigs(false),
+    [fetchPostedGigs]
+  );
+
+  const loadPostedGigs = useCallback(
+    () => fetchPostedGigs(true),
+    [fetchPostedGigs]
+  );
+
+  const handleSelectTab = useCallback(
+    (tab: DashboardTab) => {
+      setActiveTab(tab);
+      if (tab === "gigs") {
+        void ensurePostedGigsLoaded();
+      } else if (tab === "verification") {
+        void ensureVerificationAppsLoaded();
+      }
+    },
+    [ensurePostedGigsLoaded, ensureVerificationAppsLoaded]
+  );
 
   // Derived real counts
   const openEnquiriesCount = enquiries.filter((e) =>
@@ -362,7 +449,7 @@ export default function RestaurantDashboardClient({
                 {myProfile && (
                   <button
                     type="button"
-                    onClick={() => setActiveTab("verification")}
+                    onClick={() => handleSelectTab("verification")}
                     className="flex-1 md:flex-none text-center px-4 py-2.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-bold transition-colors cursor-pointer"
                   >
                     Business Verification:{" "}
@@ -448,23 +535,39 @@ export default function RestaurantDashboardClient({
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
             <button
               type="button"
-              onClick={() => setActiveTab("gigs")}
+              onClick={() => handleSelectTab("gigs")}
               className="bg-white p-5 rounded-2xl border border-gray-200 shadow-sm text-left hover:border-purple-200 transition-colors cursor-pointer"
             >
               <span className="text-xs font-medium text-gray-500 block mb-1">Live Gigs</span>
               <div className="flex items-baseline gap-2">
-                <span className="text-2xl sm:text-3xl font-extrabold text-purple-700">
-                  {isLoadingGigs ? "…" : openGigsCount}
-                </span>
-                <span className="text-[11px] font-semibold text-gray-500">
-                  {isLoadingGigs ? "" : `${totalGigApplicants} applicants`}
-                </span>
+                {isLoadingGigs ? (
+                  <>
+                    <span className="text-2xl sm:text-3xl font-extrabold text-purple-700">…</span>
+                    <span className="text-[11px] font-semibold text-gray-500">Loading…</span>
+                  </>
+                ) : hasLoadedGigs ? (
+                  <>
+                    <span className="text-2xl sm:text-3xl font-extrabold text-purple-700">
+                      {openGigsCount}
+                    </span>
+                    <span className="text-[11px] font-semibold text-gray-500">
+                      {totalGigApplicants} applicants
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span className="text-lg sm:text-xl font-bold text-purple-700">Manage</span>
+                    <span className="text-[11px] font-semibold text-gray-500">
+                      Open Gigs →
+                    </span>
+                  </>
+                )}
               </div>
             </button>
 
             <button
               type="button"
-              onClick={() => setActiveTab("enquiries")}
+              onClick={() => handleSelectTab("enquiries")}
               className="bg-white p-5 rounded-2xl border border-gray-200 shadow-sm text-left hover:border-purple-200 transition-colors cursor-pointer"
             >
               <span className="text-xs font-medium text-gray-500 block mb-1">Sent Enquiries</span>
@@ -480,7 +583,7 @@ export default function RestaurantDashboardClient({
 
             <button
               type="button"
-              onClick={() => setActiveTab("enquiries")}
+              onClick={() => handleSelectTab("enquiries")}
               className={`bg-white p-5 rounded-2xl border shadow-sm text-left transition-colors cursor-pointer ${actionNeededCount > 0
                 ? "border-amber-300 hover:border-amber-400"
                 : "border-gray-200 hover:border-purple-200"
@@ -499,7 +602,7 @@ export default function RestaurantDashboardClient({
 
             <button
               type="button"
-              onClick={() => setActiveTab("enquiries")}
+              onClick={() => handleSelectTab("enquiries")}
               className="bg-white p-5 rounded-2xl border border-gray-200 shadow-sm text-left hover:border-emerald-200 transition-colors cursor-pointer"
             >
               <span className="text-xs font-medium text-gray-500 block mb-1">Artist Interested</span>
@@ -536,7 +639,7 @@ export default function RestaurantDashboardClient({
               </div>
               <button
                 type="button"
-                onClick={() => setActiveTab("enquiries")}
+                onClick={() => handleSelectTab("enquiries")}
                 className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition-colors whitespace-nowrap cursor-pointer"
               >
                 View & Reply →
@@ -547,21 +650,21 @@ export default function RestaurantDashboardClient({
           {/* Tabs */}
           <div className="flex items-center gap-3 border-b border-gray-200 mb-8 pb-1 overflow-x-auto">
             <button
-              onClick={() => setActiveTab("gigs")}
+              onClick={() => handleSelectTab("gigs")}
               className={`pb-3 px-2 text-sm font-bold border-b-2 transition-all whitespace-nowrap flex items-center gap-2 cursor-pointer ${activeTab === "gigs"
                 ? "border-purple-600 text-purple-600"
                 : "border-transparent text-gray-500 hover:text-gray-800"
                 }`}
             >
               My Posted Gigs
-              {!isLoadingGigs && postedGigs.length > 0 && (
+              {hasLoadedGigs && !isLoadingGigs && postedGigs.length > 0 && (
                 <span className="text-[11px] px-1.5 py-0.5 rounded-full font-bold bg-purple-100 text-purple-700">
                   {postedGigs.length}
                 </span>
               )}
             </button>
             <button
-              onClick={() => setActiveTab("enquiries")}
+              onClick={() => handleSelectTab("enquiries")}
               className={`pb-3 px-2 text-sm font-bold border-b-2 transition-all whitespace-nowrap flex items-center gap-2 cursor-pointer ${activeTab === "enquiries"
                 ? "border-purple-600 text-purple-600"
                 : "border-transparent text-gray-500 hover:text-gray-800"
@@ -578,7 +681,7 @@ export default function RestaurantDashboardClient({
               )}
             </button>
             <button
-              onClick={() => setActiveTab("verification")}
+              onClick={() => handleSelectTab("verification")}
               className={`pb-3 px-2 text-sm font-bold border-b-2 transition-all whitespace-nowrap flex items-center gap-2 cursor-pointer ${activeTab === "verification"
                 ? "border-purple-600 text-purple-600"
                 : "border-transparent text-gray-500 hover:text-gray-800"
@@ -609,7 +712,7 @@ export default function RestaurantDashboardClient({
               )}
             </button>
             <button
-              onClick={() => setActiveTab("partnership")}
+              onClick={() => handleSelectTab("partnership")}
               className={`pb-3 px-2 text-sm font-bold border-b-2 transition-all whitespace-nowrap flex items-center gap-2 cursor-pointer ${activeTab === "partnership"
                 ? "border-purple-600 text-purple-600"
                 : "border-transparent text-gray-500 hover:text-gray-800"
@@ -628,7 +731,7 @@ export default function RestaurantDashboardClient({
               )}
             </button>
             <button
-              onClick={() => setActiveTab("lineup")}
+              onClick={() => handleSelectTab("lineup")}
               className={`pb-3 px-2 text-sm font-bold border-b-2 transition-all whitespace-nowrap cursor-pointer ${activeTab === "lineup"
                 ? "border-purple-600 text-purple-600"
                 : "border-transparent text-gray-500 hover:text-gray-800"
@@ -637,7 +740,7 @@ export default function RestaurantDashboardClient({
               Weekend Roster (3)
             </button>
             <button
-              onClick={() => setActiveTab("shortlist")}
+              onClick={() => handleSelectTab("shortlist")}
               className={`pb-3 px-2 text-sm font-bold border-b-2 transition-all whitespace-nowrap cursor-pointer ${activeTab === "shortlist"
                 ? "border-purple-600 text-purple-600"
                 : "border-transparent text-gray-500 hover:text-gray-800"
@@ -646,7 +749,7 @@ export default function RestaurantDashboardClient({
               Saved Talent Shortlist
             </button>
             <button
-              onClick={() => setActiveTab("specs")}
+              onClick={() => handleSelectTab("specs")}
               className={`pb-3 px-2 text-sm font-bold border-b-2 transition-all whitespace-nowrap cursor-pointer ${activeTab === "specs"
                 ? "border-purple-600 text-purple-600"
                 : "border-transparent text-gray-500 hover:text-gray-800"
@@ -660,7 +763,7 @@ export default function RestaurantDashboardClient({
           {activeTab === "gigs" && (
             <BusinessGigsManager
               gigs={postedGigs}
-              isLoading={isLoadingGigs}
+              isLoading={isLoadingGigs || (!hasLoadedGigs && !gigsError)}
               loadError={gigsError}
               onRefresh={loadPostedGigs}
               onOpenCreateModal={() => {
@@ -676,21 +779,43 @@ export default function RestaurantDashboardClient({
           )}
 
           {/* TAB: Business Verification Application & Document Upload */}
-          {activeTab === "verification" && (
-            <BusinessVerificationPanel
-              profile={myProfile}
-              applications={verificationApps}
-              onRefreshAll={loadMyProfile}
-              onBanner={(msg) => setGigBanner(msg)}
-              onOpenPartnershipTab={() => setActiveTab("partnership")}
-            />
-          )}
+          {activeTab === "verification" &&
+            (!hasLoadedVerificationApps ? (
+              verificationError && !isLoadingVerificationApps ? (
+                <div className="bg-white rounded-2xl border border-red-200 p-8 text-center shadow-sm space-y-3">
+                  <p className="text-xs font-semibold text-red-700">
+                    {verificationError}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void fetchVerificationApps(true)}
+                    className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold cursor-pointer transition-colors"
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : (
+                <div className="bg-white rounded-2xl border border-gray-200 p-10 text-center shadow-sm">
+                  <p className="text-xs font-medium text-gray-500">
+                    Loading business verification status and submission history…
+                  </p>
+                </div>
+              )
+            ) : (
+              <BusinessVerificationPanel
+                profile={myProfile}
+                applications={verificationApps}
+                onRefreshAll={refreshVerificationAndProfile}
+                onBanner={(msg) => setGigBanner(msg)}
+                onOpenPartnershipTab={() => handleSelectTab("partnership")}
+              />
+            ))}
 
           {/* TAB: Business Trust & Official Partnership */}
           {activeTab === "partnership" && (
             <BusinessPartnershipPanel
               profile={myProfile}
-              onRefreshProfile={loadMyProfile}
+              onRefreshProfile={refreshMyProfile}
               onBanner={(msg) => setGigBanner(msg)}
               onOpenProfileModal={() => setShowProfileModal(true)}
             />
@@ -842,7 +967,7 @@ export default function RestaurantDashboardClient({
               onSuccess={async (message) => {
                 setShowProfileModal(false);
                 setGigBanner(message);
-                await loadMyProfile();
+                await refreshMyProfile();
               }}
             />
           )}

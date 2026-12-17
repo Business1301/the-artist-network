@@ -2,11 +2,7 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import { requireBusiness } from "@/lib/auth/business";
 import { getBusinessEnquiriesAction } from "@/app/actions/enquiries";
-import { getBusinessPostedGigsAction } from "@/app/actions/businessGigs";
-import {
-  getMyBusinessProfileAction,
-  getMyBusinessVerificationApplicationsAction,
-} from "@/app/actions/businessDirectory";
+import { getMyBusinessProfileAction } from "@/app/actions/businessDirectory";
 import { DashboardPanelSkeleton } from "@/app/components/RouteSkeletons";
 import RestaurantDashboardClient from "./RestaurantDashboardClient";
 
@@ -14,14 +10,11 @@ export const instant = false;
 
 async function RestaurantDashboardLoader() {
   await connection();
-  const [verifiedBusiness, enquiriesRes, gigsRes, profileRes, verificationRes] =
-    await Promise.all([
-      requireBusiness("/dashboard/restaurant"),
-      getBusinessEnquiriesAction({ status: "all", limit: 50 }),
-      getBusinessPostedGigsAction(),
-      getMyBusinessProfileAction(),
-      getMyBusinessVerificationApplicationsAction(),
-    ]);
+  const [verifiedBusiness, enquiriesRes, profileRes] = await Promise.all([
+    requireBusiness("/dashboard/restaurant"),
+    getBusinessEnquiriesAction({ status: "all", limit: 50 }),
+    getMyBusinessProfileAction(),
+  ]);
 
   return (
     <RestaurantDashboardClient
@@ -30,16 +23,10 @@ async function RestaurantDashboardLoader() {
       initialEnquiries={
         enquiriesRes.success && enquiriesRes.data ? enquiriesRes.data : []
       }
-      initialGigs={gigsRes.success && gigsRes.data ? gigsRes.data : []}
-      initialGigsError={
-        gigsRes.success ? null : gigsRes.error || "Unable to load posted gigs."
-      }
+      initialGigs={null}
+      initialGigsError={null}
       initialProfile={profileRes.success ? profileRes.data ?? null : null}
-      initialVerificationApps={
-        verificationRes.success && verificationRes.data
-          ? verificationRes.data
-          : []
-      }
+      initialVerificationApps={null}
     />
   );
 }

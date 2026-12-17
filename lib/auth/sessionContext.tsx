@@ -49,11 +49,9 @@ export function AuthSessionProvider({ children }: { children: React.ReactNode })
   const [user, setUser] = useState<CurrentUser | null>(null);
 
   const userRef = useRef<CurrentUser | null>(null);
+  const statusRef = useRef<AuthUiStatus>("unknown");
+  const pendingBrowserAuthUserIdRef = useRef<string | null>(null);
   const inFlightRefreshRef = useRef<Promise<void> | null>(null);
-
-  useEffect(() => {
-    userRef.current = user;
-  }, [user]);
 
   const broadcastAuthEvent = useCallback((type: "SIGNED_OUT" | "ACCOUNT_CHANGED", userId?: string | null) => {
     if (typeof window === "undefined") return;
@@ -69,12 +67,13 @@ export function AuthSessionProvider({ children }: { children: React.ReactNode })
     }
   }, []);
 
-  const syncFromServer = useCallback(
+  const applyServerResult = useCallback(
     (nextUser: CurrentUser | null, serverStatus: AuthUserCheckStatus) => {
       if (serverStatus === "authenticated" && nextUser) {
         const switchedAccount =
           userRef.current !== null && userRef.current.id !== nextUser.id;
         userRef.current = nextUser;
+        statusRef.current = "authenticated";
         setUser((prev) =>
           prev &&
           prev.id === nextUser.id &&
@@ -93,12 +92,16 @@ export function AuthSessionProvider({ children }: { children: React.ReactNode })
 
       if (serverStatus === "timeout") {
         // Surface transient timeout cleanly without falsely claiming signed out
+        const resolvedTimeoutStatus =
+          statusRef.current === "authenticated" ? "authenticated" : "timeout";
+        statusRef.current = resolvedTimeoutStatus;
         setStatus((prev) => (prev === "authenticated" ? "authenticated" : "timeout"));
         return;
       }
 
       // Confirmed signed out by server
       userRef.current = null;
+      statusRef.current = "unauthenticated";
       setUser(null);
       setStatus("unauthenticated");
     },
@@ -106,7 +109,9 @@ export function AuthSessionProvider({ children }: { children: React.ReactNode })
   );
 
   const markSignedOut = useCallback(() => {
+    pendingBrowserAuthUserIdRef.current = null;
     userRef.current = null;
+    statusRef.current = "unauthenticated";
     setUser(null);
     setStatus("unauthenticated");
     broadcastAuthEvent("SIGNED_OUT", null);
@@ -118,11 +123,18 @@ export function AuthSessionProvider({ children }: { children: React.ReactNode })
     }
 
     const work = (async () => {
+      pendingBrowserAuthUserIdRef.current = null;
+      if (statusRef.current !== "authenticated") {
+        statusRef.current = "loading";
+      }
       setStatus((prev) => (prev === "authenticated" ? prev : "loading"));
       try {
         const res = await getCurrentUserWithStatus();
-        syncFromServer(res.user, res.status);
+        applyServerResult(res.user, res.status);
       } catch {
+        if (statusRef.current !== "authenticated") {
+          statusRef.current = "timeout";
+        }
         setStatus((prev) => (prev === "authenticated" ? "authenticated" : "timeout"));
       } finally {
         inFlightRefreshRef.current = null;
@@ -131,7 +143,28 @@ export function AuthSessionProvider({ children }: { children: React.ReactNode })
 
     inFlightRefreshRef.current = work;
     return work;
-  }, [syncFromServer]);
+  }, [applyServerResult]);
+
+  const syncFromServer = useCallback(
+    (nextUser: CurrentUser | null, serverStatus: AuthUserCheckStatus) => {
+      const pendingBrowserUserId = pendingBrowserAuthUserIdRef.current;
+      pendingBrowserAuthUserIdRef.current = null;
+
+      applyServerResult(nextUser, serverStatus);
+
+      // Reconcile only if browser Supabase reported a different session during initial hydration
+      if (
+        pendingBrowserUserId &&
+        ((serverStatus === "unauthenticated") ||
+          (serverStatus === "authenticated" &&
+            nextUser &&
+            nextUser.id !== pendingBrowserUserId))
+      ) {
+        void refreshAuthState().then(() => router.refresh());
+      }
+    },
+    [applyServerResult, refreshAuthState, router]
+  );
 
   // Listen to browser Supabase auth transitions & cross-tab BroadcastChannel events
   useEffect(() => {
@@ -146,7 +179,9 @@ export function AuthSessionProvider({ children }: { children: React.ReactNode })
           const payload = event.data as { type?: string; userId?: string | null } | null;
           if (!payload) return;
           if (payload.type === "SIGNED_OUT") {
+            pendingBrowserAuthUserIdRef.current = null;
             userRef.current = null;
+            statusRef.current = "unauthenticated";
             setUser(null);
             setStatus("unauthenticated");
             router.refresh();
@@ -181,7 +216,9 @@ export function AuthSessionProvider({ children }: { children: React.ReactNode })
 
       if (event === "SIGNED_OUT") {
         const hadUser = userRef.current !== null;
+        pendingBrowserAuthUserIdRef.current = null;
         userRef.current = null;
+        statusRef.current = "unauthenticated";
         setUser(null);
         setStatus("unauthenticated");
         if (hadUser) {
@@ -194,9 +231,16 @@ export function AuthSessionProvider({ children }: { children: React.ReactNode })
         (event === "SIGNED_IN" || event === "USER_UPDATED" || event === "TOKEN_REFRESHED") &&
         session?.user?.id
       ) {
-        if (!userRef.current || userRef.current.id !== session.user.id) {
-          void refreshAuthState().then(() => router.refresh());
+        if (userRef.current?.id === session.user.id) {
+          return;
         }
+        // Defer during initial SSR hydration (status === "unknown") so server-verified
+        // Navbar sync can claim the matching session without a duplicate POST/router.refresh().
+        if (statusRef.current === "unknown") {
+          pendingBrowserAuthUserIdRef.current = session.user.id;
+          return;
+        }
+        void refreshAuthState().then(() => router.refresh());
       }
     });
 

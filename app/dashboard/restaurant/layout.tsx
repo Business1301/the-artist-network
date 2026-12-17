@@ -3,12 +3,11 @@ import Navbar from "@/app/components/Navbar";
 import Footer from "@/app/components/Footer";
 
 /**
- * Server-side layout gate for all /dashboard/restaurant routes.
- * requireBusiness() runs on every request before any child page renders,
- * blocking unauthenticated and non-business accounts server-side.
- *
- * Renders verified Navbar and Footer in the layout shell, passing the
- * server-verified business identity directly as `initialUser`.
+ * Server-side layout guard for all /dashboard/restaurant routes.
+ * Next.js executes this before rendering any child segment under
+ * /dashboard/restaurant/* so unauthenticated or non-business users are
+ * blocked at the layout boundary and Navbar/Footer receive the verified
+ * business user immediately without fallback auth round-trips.
  */
 export const instant = false;
 

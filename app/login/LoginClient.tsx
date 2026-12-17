@@ -80,7 +80,6 @@ function LoginForm({ redirectTo, isUnauthorized, isAuthTimeout }: LoginClientPro
       setPassword("");
 
       if (res.success && res.redirectTo) {
-        sessionCtx?.markSignedOut();
         if (typeof window !== "undefined") {
           localStorage.removeItem("tan_auth_user");
         }
@@ -262,6 +261,7 @@ function LoginForm({ redirectTo, isUnauthorized, isAuthTimeout }: LoginClientPro
           <div className="inline-flex items-center gap-2 p-1.5 bg-white border border-gray-200 rounded-2xl shadow-2xs">
             <Link
               href="/dashboard/artist"
+              prefetch={false}
               className="px-3 py-1.5 rounded-xl text-xs font-semibold text-purple-700 hover:bg-purple-50 transition-colors"
             >
               Artist Portal Demo →
@@ -269,6 +269,7 @@ function LoginForm({ redirectTo, isUnauthorized, isAuthTimeout }: LoginClientPro
             <span className="text-gray-300">•</span>
             <Link
               href="/dashboard/restaurant"
+              prefetch={false}
               className="px-3 py-1.5 rounded-xl text-xs font-semibold text-purple-700 hover:bg-purple-50 transition-colors"
             >
               Restaurant Portal Demo →

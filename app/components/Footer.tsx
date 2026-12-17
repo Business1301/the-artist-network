@@ -140,6 +140,12 @@ export default function Footer({
                   <li key={`${col.heading}-${link.label}`}>
                     <Link
                       href={link.href}
+                      prefetch={
+                        link.href.startsWith("/dashboard") ||
+                        link.href.startsWith("/admin")
+                          ? false
+                          : undefined
+                      }
                       className="text-gray-400 hover:text-purple-400 text-sm transition-colors"
                     >
                       {link.label}

@@ -344,13 +344,14 @@ export default function Navbar({
               <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
                 <Link
                   href={dashboard.href}
+                  prefetch={false}
                   className={`inline-flex items-center gap-1.5 h-9 px-3 sm:px-3.5 rounded-lg text-white font-semibold text-xs sm:text-[13px] shadow-xs transition-colors whitespace-nowrap shrink-0 ${user.role === "admin"
-                      ? "bg-purple-600 hover:bg-purple-700"
-                      : user.role === "business"
-                        ? "bg-emerald-600 hover:bg-emerald-700"
-                        : user.role === "individual"
-                          ? "bg-indigo-600 hover:bg-indigo-700"
-                          : "bg-blue-600 hover:bg-blue-700"
+                    ? "bg-purple-600 hover:bg-purple-700"
+                    : user.role === "business"
+                      ? "bg-emerald-600 hover:bg-emerald-700"
+                      : user.role === "individual"
+                        ? "bg-indigo-600 hover:bg-indigo-700"
+                        : "bg-blue-600 hover:bg-blue-700"
                     }`}
                 >
                   <span aria-hidden="true">{dashboard.badge}</span>
@@ -485,14 +486,15 @@ export default function Navbar({
 
                 <Link
                   href={dashboard.href}
+                  prefetch={false}
                   onClick={() => setMenuOpen(false)}
                   className={`w-full text-center py-2.5 rounded-xl text-white text-sm font-bold shadow-xs transition-colors ${user.role === "admin"
-                      ? "bg-purple-600 hover:bg-purple-700"
-                      : user.role === "business"
-                        ? "bg-emerald-600 hover:bg-emerald-700"
-                        : user.role === "individual"
-                          ? "bg-indigo-600 hover:bg-indigo-700"
-                          : "bg-blue-600 hover:bg-blue-700"
+                    ? "bg-purple-600 hover:bg-purple-700"
+                    : user.role === "business"
+                      ? "bg-emerald-600 hover:bg-emerald-700"
+                      : user.role === "individual"
+                        ? "bg-indigo-600 hover:bg-indigo-700"
+                        : "bg-blue-600 hover:bg-blue-700"
                     }`}
                 >
                   {dashboard.badge} {dashboard.label}
