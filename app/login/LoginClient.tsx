@@ -6,7 +6,6 @@ import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
 import { signInAction, resetPasswordAction } from "@/app/auth/actions";
 import { isSupabaseConfigured } from "@/lib/supabase/client";
-import { useAuthSession } from "@/lib/auth/sessionContext";
 
 interface LoginClientProps {
   redirectTo?: string;
@@ -16,7 +15,6 @@ interface LoginClientProps {
 
 function LoginForm({ redirectTo, isUnauthorized, isAuthTimeout }: LoginClientProps) {
   const configured = isSupabaseConfigured();
-  const sessionCtx = useAuthSession();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
