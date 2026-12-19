@@ -7,6 +7,7 @@ import {
   getVerifiedUserProfileWithStatus,
   type AuthLookupStatus,
 } from "@/lib/supabase/authCache";
+import { isTransientAuthError, withPromiseTimeout } from "@/lib/supabase/authError";
 import { getServerActionSiteOrigin } from "@/lib/auth/origin";
 import { getSafeRedirectPath } from "@/lib/auth/redirect";
 
@@ -177,19 +178,37 @@ export async function signInAction(formData: {
 
   const supabase = await createClient();
 
-  const { data, error } = await supabase.auth.signInWithPassword({
-    email,
-    password,
-  });
+  const signInOutcome = await withPromiseTimeout(
+    supabase.auth.signInWithPassword({
+      email,
+      password,
+    }),
+    10000
+  );
 
-  if (error) {
-    const isNetworkError =
-      error.message?.includes("fetch failed") ||
-      error.name === "AuthRetryableFetchError";
+  if (signInOutcome.status === "timeout") {
     return {
       success: false,
-      message: isNetworkError
-        ? "Unable to connect to the authentication server. Please ensure your Supabase project is active and unpaused in the Supabase Dashboard."
+      message:
+        "Sign-in request timed out due to a temporary network delay. Please try again.",
+    };
+  }
+
+  if (signInOutcome.status === "rejected") {
+    return {
+      success: false,
+      message:
+        "Unable to connect to the authentication server. Please try again in a moment.",
+    };
+  }
+
+  const { data, error } = signInOutcome.value;
+
+  if (error) {
+    return {
+      success: false,
+      message: isTransientAuthError(error)
+        ? "Unable to connect to the authentication server. Please check your connection and try again."
         : error.message,
     };
   }
@@ -202,15 +221,35 @@ export async function signInAction(formData: {
   }
 
   // Fetch the user's role exclusively from the database profiles table (fail-closed authorization)
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("role, full_name")
-    .eq("id", data.user.id)
-    .single();
+  const profileOutcome = await withPromiseTimeout(
+    Promise.resolve(
+      supabase
+        .from("profiles")
+        .select("role, full_name")
+        .eq("id", data.user.id)
+        .single()
+    ),
+    6000
+  );
+
+  if (
+    profileOutcome.status === "timeout" ||
+    profileOutcome.status === "rejected" ||
+    (profileOutcome.value.error && isTransientAuthError(profileOutcome.value.error))
+  ) {
+    await supabase.auth.signOut().catch(() => {});
+    return {
+      success: false,
+      message:
+        "Account verification timed out due to a temporary network delay. Please retry signing in.",
+    };
+  }
+
+  const { data: profile, error: profileError } = profileOutcome.value;
 
   if (profileError || !profile || !profile.role) {
     // Fail closed: invalidate session if database profile role cannot be verified
-    await supabase.auth.signOut();
+    await supabase.auth.signOut().catch(() => {});
     return {
       success: false,
       message:

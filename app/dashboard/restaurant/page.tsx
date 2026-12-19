@@ -26,6 +26,11 @@ async function RestaurantDashboardLoader() {
       initialGigs={null}
       initialGigsError={null}
       initialProfile={profileRes.success ? profileRes.data ?? null : null}
+      initialProfileError={
+        !profileRes.success
+          ? profileRes.error || "Unable to load your business profile."
+          : null
+      }
       initialVerificationApps={null}
     />
   );

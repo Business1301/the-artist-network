@@ -22,6 +22,12 @@ import { formatIstTimestamp } from "@/lib/utils/dateFormat";
 interface BusinessVerificationPanelProps {
   profile: BusinessOwnProfile | null;
   applications: BusinessVerificationApplication[];
+  loadError?: string | null;
+  isRefreshing?: boolean;
+  onRetryLoad?: () => void;
+  profileError?: string | null;
+  isRefreshingProfile?: boolean;
+  onRetryProfile?: () => void;
   onRefreshAll: () => Promise<void>;
   onBanner: (msg: string) => void;
   onOpenPartnershipTab?: () => void;
@@ -93,6 +99,12 @@ function fileNameFromPath(path: string): string {
 export default function BusinessVerificationPanel({
   profile,
   applications,
+  loadError = null,
+  isRefreshing = false,
+  onRetryLoad,
+  profileError = null,
+  isRefreshingProfile = false,
+  onRetryProfile,
   onRefreshAll,
   onBanner,
   onOpenPartnershipTab,
@@ -259,6 +271,10 @@ export default function BusinessVerificationPanel({
         return;
       }
       window.open(res.data, "_blank", "noopener,noreferrer");
+    } catch {
+      setErrorMsg(
+        "Unable to generate a temporary document preview link due to a network error. Please retry."
+      );
     } finally {
       setLoadingDocPath(null);
     }
@@ -298,7 +314,15 @@ export default function BusinessVerificationPanel({
         res.message ||
           "Verification application submitted for Platform Owner review."
       );
-      await onRefreshAll();
+      await onRefreshAll().catch(() => {
+        setErrorMsg(
+          "Your verification application was submitted, though refreshing the latest status timed out. Please retry below."
+        );
+      });
+    } catch {
+      setErrorMsg(
+        "Unable to submit verification application due to a network error. Please try again."
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -306,14 +330,42 @@ export default function BusinessVerificationPanel({
 
   if (!profile) {
     return (
-      <div className="bg-white rounded-2xl border border-gray-200 p-6 text-sm text-gray-500">
-        Loading your Business Verification profile...
+      <div className="bg-white rounded-2xl border border-gray-200 p-8 text-center shadow-sm space-y-3">
+        <p className="text-xs font-medium text-gray-600">
+          {isRefreshingProfile
+            ? "Loading your Business Verification profile..."
+            : profileError || "Unable to load your Business Verification profile right now."}
+        </p>
+        {onRetryProfile && !isRefreshingProfile && (
+          <button
+            type="button"
+            onClick={onRetryProfile}
+            className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold cursor-pointer transition-colors"
+          >
+            Retry
+          </button>
+        )}
       </div>
     );
   }
 
   return (
     <div className="space-y-6">
+      {loadError && (
+        <div className="bg-white rounded-2xl border border-red-200 p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <p className="text-xs font-semibold text-red-700">{loadError}</p>
+          {onRetryLoad && (
+            <button
+              type="button"
+              disabled={isRefreshing}
+              onClick={onRetryLoad}
+              className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold cursor-pointer transition-colors disabled:opacity-60 self-start sm:self-center"
+            >
+              {isRefreshing ? "Retrying…" : "Retry"}
+            </button>
+          )}
+        </div>
+      )}
       {/* Verification Status Summary Card */}
       <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm">
         <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">

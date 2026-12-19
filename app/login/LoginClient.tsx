@@ -6,6 +6,7 @@ import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
 import { signInAction, resetPasswordAction } from "@/app/auth/actions";
 import { isSupabaseConfigured } from "@/lib/supabase/client";
+import { withPromiseTimeout } from "@/lib/supabase/authError";
 
 interface LoginClientProps {
   redirectTo?: string;
@@ -71,20 +72,44 @@ function LoginForm({ redirectTo, isUnauthorized, isAuthTimeout }: LoginClientPro
     if (Object.keys(newErrors).length === 0) {
       setIsSubmitting(true);
 
-      const res = await signInAction({ email, password, redirectTo });
-      setIsSubmitting(false);
+      try {
+        const outcome = await withPromiseTimeout(
+          signInAction({ email, password, redirectTo }),
+          15000
+        );
 
-      // Security: Clear password from state immediately
-      setPassword("");
+        // Security: Clear password from state immediately
+        setPassword("");
 
-      if (res.success && res.redirectTo) {
-        if (typeof window !== "undefined") {
-          localStorage.removeItem("tan_auth_user");
+        if (outcome.status === "timeout") {
+          setNotice({
+            message:
+              "Sign-in timed out due to a network delay. Please try again.",
+            error: true,
+          });
+          return;
         }
-        setNotice({ message: res.message || "Login successful! Redirecting..." });
-        window.location.assign(res.redirectTo);
-      } else {
-        setNotice({ message: res.message || "Unable to sign in.", error: true });
+        if (outcome.status === "rejected") {
+          setNotice({
+            message:
+              "Unable to reach the sign-in service. Please check your connection and retry.",
+            error: true,
+          });
+          return;
+        }
+
+        const res = outcome.value;
+        if (res.success && res.redirectTo) {
+          if (typeof window !== "undefined") {
+            localStorage.removeItem("tan_auth_user");
+          }
+          setNotice({ message: res.message || "Login successful! Redirecting..." });
+          window.location.assign(res.redirectTo);
+        } else {
+          setNotice({ message: res.message || "Unable to sign in.", error: true });
+        }
+      } finally {
+        setIsSubmitting(false);
       }
     }
   };
@@ -99,13 +124,35 @@ function LoginForm({ redirectTo, isUnauthorized, isAuthTimeout }: LoginClientPro
     }
 
     setIsResetting(true);
-    const res = await resetPasswordAction(resetEmail);
-    setIsResetting(false);
+    try {
+      const outcome = await withPromiseTimeout(
+        resetPasswordAction(resetEmail),
+        15000
+      );
+      if (outcome.status === "timeout") {
+        setResetStatus({
+          message:
+            "Password reset request timed out. Please check your connection and try again.",
+          error: true,
+        });
+        return;
+      }
+      if (outcome.status === "rejected") {
+        setResetStatus({
+          message: "Unable to send password reset email. Please try again.",
+          error: true,
+        });
+        return;
+      }
 
-    setResetStatus({
-      message: res.message || "Password reset request completed.",
-      error: !res.success,
-    });
+      const res = outcome.value;
+      setResetStatus({
+        message: res.message || "Password reset request completed.",
+        error: !res.success,
+      });
+    } finally {
+      setIsResetting(false);
+    }
   };
 
   return (

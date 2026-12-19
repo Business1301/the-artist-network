@@ -5,6 +5,7 @@ import { connection } from "next/server";
 import type { User } from "@supabase/supabase-js";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/server";
 import { isSupabaseAuthCookieName } from "@/lib/supabase/authCookie";
+import { isTransientAuthError, withPromiseTimeout } from "@/lib/supabase/authError";
 
 export type AppRole = "admin" | "artist" | "business" | "individual";
 export type AuthLookupStatus = "authenticated" | "unauthenticated" | "timeout";
@@ -38,6 +39,7 @@ export interface VerifiedArtistEligibilityContext {
 }
 
 const AUTH_GET_USER_TIMEOUT_MS = 4000;
+const AUTH_PROFILE_TIMEOUT_MS = 5000;
 
 /**
  * Checks whether the incoming request has at least one Supabase session cookie
@@ -52,31 +54,36 @@ export async function hasSupabaseAuthCookie(): Promise<boolean> {
 async function getUserWithTimeoutStatus(
   supabase: Awaited<ReturnType<typeof createClient>>
 ): Promise<{ status: AuthLookupStatus; user: User | null }> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    const authPromise = supabase.auth
-      .getUser()
-      .then((result) => ({ kind: "resolved" as const, result }));
-    const timeoutPromise = new Promise<{ kind: "timeout" }>((resolve) => {
-      timer = setTimeout(() => resolve({ kind: "timeout" }), AUTH_GET_USER_TIMEOUT_MS);
-    });
+  const outcome = await withPromiseTimeout(
+    supabase.auth.getUser(),
+    AUTH_GET_USER_TIMEOUT_MS
+  );
 
-    const outcome = await Promise.race([authPromise, timeoutPromise]);
-    if (outcome.kind === "timeout") {
-      return { status: "timeout", user: null };
-    }
-
-    const { result } = outcome;
-    if (!result || result.error || !result.data.user) {
-      return { status: "unauthenticated", user: null };
-    }
-
-    return { status: "authenticated", user: result.data.user };
-  } catch {
-    return { status: "unauthenticated", user: null };
-  } finally {
-    if (timer) clearTimeout(timer);
+  if (outcome.status === "timeout") {
+    return { status: "timeout", user: null };
   }
+  if (outcome.status === "rejected") {
+    return {
+      status: isTransientAuthError(outcome.error) ? "timeout" : "unauthenticated",
+      user: null,
+    };
+  }
+
+  const result = outcome.value;
+  if (!result) {
+    return { status: "unauthenticated", user: null };
+  }
+  if (result.error) {
+    return {
+      status: isTransientAuthError(result.error) ? "timeout" : "unauthenticated",
+      user: null,
+    };
+  }
+  if (!result.data.user) {
+    return { status: "unauthenticated", user: null };
+  }
+
+  return { status: "authenticated", user: result.data.user };
 }
 
 /**
@@ -146,32 +153,52 @@ export const getVerifiedUserProfileWithStatus = cache(
     }
 
     const { supabase, user } = authRes;
-    try {
-      const { data: profile, error } = await supabase
-        .from("profiles")
-        .select("id, role, full_name")
-        .eq("id", user.id)
-        .single();
+    const profileOutcome = await withPromiseTimeout(
+      Promise.resolve(
+        supabase
+          .from("profiles")
+          .select("id, role, full_name")
+          .eq("id", user.id)
+          .single()
+      ),
+      AUTH_PROFILE_TIMEOUT_MS
+    );
 
-      if (error || !profile) {
-        return { status: "unauthenticated", context: null };
-      }
-
-      return {
-        status: "authenticated",
-        context: {
-          supabase,
-          user,
-          profile: {
-            id: profile.id,
-            role: profile.role,
-            full_name: profile.full_name,
-          },
-        },
-      };
-    } catch {
+    if (profileOutcome.status === "timeout") {
       return { status: "timeout", context: null };
     }
+    if (profileOutcome.status === "rejected") {
+      return {
+        status: isTransientAuthError(profileOutcome.error)
+          ? "timeout"
+          : "unauthenticated",
+        context: null,
+      };
+    }
+
+    const { data: profile, error } = profileOutcome.value;
+    if (error) {
+      return {
+        status: isTransientAuthError(error) ? "timeout" : "unauthenticated",
+        context: null,
+      };
+    }
+    if (!profile) {
+      return { status: "unauthenticated", context: null };
+    }
+
+    return {
+      status: "authenticated",
+      context: {
+        supabase,
+        user,
+        profile: {
+          id: profile.id,
+          role: profile.role,
+          full_name: profile.full_name,
+        },
+      },
+    };
   }
 );
 
@@ -207,22 +234,21 @@ export async function requireRoleSessionOrRedirect<R extends AppRole>(
 }> {
   await connection();
 
-  const authRes = await getVerifiedAuthUserWithStatus();
-  if (authRes.status === "timeout") {
+  const verifiedRes = await getVerifiedUserProfileWithStatus();
+  if (verifiedRes.status === "timeout") {
     redirect(
       `/login?redirectTo=${encodeURIComponent(returnPath)}&authTimeout=true`
     );
   }
-  if (authRes.status !== "authenticated" || !authRes.user) {
-    redirect(`/login?redirectTo=${encodeURIComponent(returnPath)}`);
-  }
-
-  const verified = await getVerifiedUserProfile();
-  if (!verified) {
+  if (verifiedRes.status !== "authenticated" || !verifiedRes.context) {
+    const authRes = await getVerifiedAuthUserWithStatus();
+    if (authRes.status !== "authenticated" || !authRes.user) {
+      redirect(`/login?redirectTo=${encodeURIComponent(returnPath)}`);
+    }
     redirect("/login?unauthorized=true");
   }
 
-  const { user, profile } = verified;
+  const { user, profile } = verifiedRes.context;
   if (profile.role !== expectedRole) {
     if (profile.role === "admin") redirect("/admin");
     if (profile.role === "artist") redirect("/dashboard/artist");

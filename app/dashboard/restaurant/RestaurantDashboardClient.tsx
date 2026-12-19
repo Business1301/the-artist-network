@@ -23,6 +23,28 @@ import BusinessGigsManager from "@/app/components/business/BusinessGigsManager";
 import BusinessTrustBadges from "@/app/components/business/BusinessTrustBadges";
 import BusinessPartnershipPanel from "@/app/components/business/BusinessPartnershipPanel";
 import BusinessVerificationPanel from "@/app/components/business/BusinessVerificationPanel";
+import {
+  withPromiseTimeout,
+  type TimedPromiseResult,
+} from "@/lib/supabase/authError";
+
+const DASHBOARD_ACTION_TIMEOUT_MS = 10_000;
+
+function unwrapTimedGigAction<T>(
+  outcome: TimedPromiseResult<{ success: boolean; data?: T; error?: string }>,
+  messages: { timeout: string; network: string; fallback: string }
+): { ok: true; data: T | undefined } | { ok: false; error: string } {
+  if (outcome.status === "timeout") {
+    return { ok: false, error: messages.timeout };
+  }
+  if (outcome.status === "rejected") {
+    return { ok: false, error: messages.network };
+  }
+  if (!outcome.value.success) {
+    return { ok: false, error: outcome.value.error || messages.fallback };
+  }
+  return { ok: true, data: outcome.value.data };
+}
 
 const GigFormModal = dynamic(
   () => import("@/app/components/business/GigFormModal"),
@@ -48,6 +70,7 @@ interface RestaurantDashboardClientProps {
   initialGigs?: BusinessPostedGig[] | null;
   initialGigsError?: string | null;
   initialProfile: BusinessOwnProfile | null;
+  initialProfileError?: string | null;
   initialVerificationApps?: BusinessVerificationApplication[] | null;
 }
 
@@ -119,6 +142,7 @@ export default function RestaurantDashboardClient({
   initialGigs = null,
   initialGigsError = null,
   initialProfile,
+  initialProfileError = null,
   initialVerificationApps = null,
 }: RestaurantDashboardClientProps) {
   const [activeTab, setActiveTab] = useState<DashboardTab>("enquiries");
@@ -134,11 +158,16 @@ export default function RestaurantDashboardClient({
   const [myProfile, setMyProfile] = useState<BusinessOwnProfile | null>(
     initialProfile
   );
+  const [profileError, setProfileError] = useState<string | null>(
+    initialProfileError
+  );
+  const [isRefreshingProfile, setIsRefreshingProfile] = useState(false);
   const [prevInitialProfile, setPrevInitialProfile] =
     useState<BusinessOwnProfile | null>(initialProfile);
   if (initialProfile !== prevInitialProfile) {
     setPrevInitialProfile(initialProfile);
     setMyProfile(initialProfile);
+    setProfileError(initialProfileError);
   }
 
   const [verificationApps, setVerificationApps] = useState<
@@ -153,6 +182,7 @@ export default function RestaurantDashboardClient({
     Array.isArray(initialVerificationApps)
   );
   const verificationInFlightRef = useRef<Promise<void> | null>(null);
+  const verificationReqIdRef = useRef<number>(0);
 
   const enquiries = initialEnquiries;
   const isLoadingEnquiries = false;
@@ -169,11 +199,34 @@ export default function RestaurantDashboardClient({
   );
   const gigsLoadedRef = useRef<boolean>(Array.isArray(initialGigs));
   const gigsInFlightRef = useRef<Promise<void> | null>(null);
+  const gigsReqIdRef = useRef<number>(0);
+  const profileReqIdRef = useRef<number>(0);
 
   const refreshMyProfile = useCallback(async () => {
-    const profRes = await getMyBusinessProfileAction();
-    if (profRes.success) {
-      setMyProfile(profRes.data ?? null);
+    const reqId = ++profileReqIdRef.current;
+    setIsRefreshingProfile(true);
+    setProfileError(null);
+    try {
+      const outcome = await withPromiseTimeout(
+        getMyBusinessProfileAction(),
+        DASHBOARD_ACTION_TIMEOUT_MS
+      );
+      if (profileReqIdRef.current !== reqId) return;
+      const resolved = unwrapTimedGigAction(outcome, {
+        timeout: "Loading your business profile timed out. Please retry.",
+        network: "Network error while loading your business profile. Please retry.",
+        fallback: "Unable to load your business profile.",
+      });
+      if (resolved.ok) {
+        setMyProfile(resolved.data ?? null);
+        setProfileError(null);
+      } else {
+        setProfileError(resolved.error);
+      }
+    } finally {
+      if (profileReqIdRef.current === reqId) {
+        setIsRefreshingProfile(false);
+      }
     }
   }, []);
 
@@ -181,33 +234,46 @@ export default function RestaurantDashboardClient({
     if (!forceRefresh && verificationLoadedRef.current) {
       return;
     }
-    if (verificationInFlightRef.current) {
-      if (!forceRefresh) {
-        return verificationInFlightRef.current;
-      }
-      await verificationInFlightRef.current.catch(() => undefined);
+    if (verificationInFlightRef.current && !forceRefresh) {
+      return verificationInFlightRef.current;
     }
 
+    const reqId = ++verificationReqIdRef.current;
     setIsLoadingVerificationApps(true);
     setVerificationError(null);
     const work = (async () => {
       try {
-        const appsRes = await getMyBusinessVerificationApplicationsAction();
-        if (appsRes.success && appsRes.data) {
-          setVerificationApps(appsRes.data);
+        const outcome = await withPromiseTimeout(
+          getMyBusinessVerificationApplicationsAction(),
+          DASHBOARD_ACTION_TIMEOUT_MS
+        );
+        if (verificationReqIdRef.current !== reqId) {
+          return;
+        }
+        const resolved = unwrapTimedGigAction(outcome, {
+          timeout:
+            "Business Verification took too long to load. Please check your connection and retry.",
+          network:
+            "Unable to load business verification applications due to a network error. Please retry.",
+          fallback: "Unable to load business verification applications.",
+        });
+        if (resolved.ok && resolved.data) {
+          setVerificationApps(resolved.data);
           setVerificationError(null);
           verificationLoadedRef.current = true;
           setHasLoadedVerificationApps(true);
         } else {
           setVerificationError(
-            appsRes.error || "Unable to load business verification applications."
+            resolved.ok
+              ? "Unable to load business verification applications."
+              : resolved.error
           );
         }
-      } catch {
-        setVerificationError("Unable to load business verification applications.");
       } finally {
-        verificationInFlightRef.current = null;
-        setIsLoadingVerificationApps(false);
+        if (verificationReqIdRef.current === reqId) {
+          verificationInFlightRef.current = null;
+          setIsLoadingVerificationApps(false);
+        }
       }
     })();
 
@@ -262,30 +328,43 @@ export default function RestaurantDashboardClient({
     if (!forceRefresh && gigsLoadedRef.current) {
       return;
     }
-    if (gigsInFlightRef.current) {
-      if (!forceRefresh) {
-        return gigsInFlightRef.current;
-      }
-      await gigsInFlightRef.current.catch(() => undefined);
+    if (gigsInFlightRef.current && !forceRefresh) {
+      return gigsInFlightRef.current;
     }
 
+    const reqId = ++gigsReqIdRef.current;
     setIsLoadingGigs(true);
+    setGigsError(null);
     const work = (async () => {
       try {
-        const gigRes = await getBusinessPostedGigsAction();
-        if (gigRes.success && gigRes.data) {
-          setPostedGigs(gigRes.data);
+        const outcome = await withPromiseTimeout(
+          getBusinessPostedGigsAction(),
+          DASHBOARD_ACTION_TIMEOUT_MS
+        );
+        if (gigsReqIdRef.current !== reqId) {
+          return;
+        }
+        const resolved = unwrapTimedGigAction(outcome, {
+          timeout:
+            "Posted gigs took too long to load. Please check your connection and retry.",
+          network: "Unable to load posted gigs due to a network error.",
+          fallback: "Unable to load posted gigs.",
+        });
+        if (resolved.ok && resolved.data) {
+          setPostedGigs(resolved.data);
           setGigsError(null);
           gigsLoadedRef.current = true;
           setHasLoadedGigs(true);
         } else {
-          setGigsError(gigRes.error || "Unable to load posted gigs.");
+          setGigsError(
+            resolved.ok ? "Unable to load posted gigs." : resolved.error
+          );
         }
-      } catch {
-        setGigsError("Unable to load posted gigs.");
       } finally {
-        gigsInFlightRef.current = null;
-        setIsLoadingGigs(false);
+        if (gigsReqIdRef.current === reqId) {
+          gigsInFlightRef.current = null;
+          setIsLoadingGigs(false);
+        }
       }
     })();
 
@@ -805,6 +884,12 @@ export default function RestaurantDashboardClient({
               <BusinessVerificationPanel
                 profile={myProfile}
                 applications={verificationApps}
+                loadError={verificationError}
+                isRefreshing={isLoadingVerificationApps}
+                onRetryLoad={() => void fetchVerificationApps(true)}
+                profileError={profileError}
+                isRefreshingProfile={isRefreshingProfile}
+                onRetryProfile={() => void refreshMyProfile()}
                 onRefreshAll={refreshVerificationAndProfile}
                 onBanner={(msg) => setGigBanner(msg)}
                 onOpenPartnershipTab={() => handleSelectTab("partnership")}

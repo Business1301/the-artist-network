@@ -2,6 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { getCanonicalSiteOrigin } from "@/lib/auth/origin";
 import { isSupabaseAuthCookieName } from "./authCookie";
+import { isTransientAuthError, withPromiseTimeout } from "./authError";
 import { isSupabaseConfigured } from "./client";
 
 const URL_CREDENTIAL_PARAMS = [
@@ -232,49 +233,32 @@ export async function updateSession(request: NextRequest) {
     }
   );
 
-  // Validate / refresh auth token cleanly with timeout guard
-  let timedOut = false;
+  // Validate / refresh auth token cleanly with bounded timeout and transient-error protection
+  let transientFailure = false;
   let verifiedUser: { id: string } | null = null;
   let authErrored = false;
 
-  try {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const timeoutPromise = new Promise<{ timedOut: true }>((resolve) => {
-      timer = setTimeout(() => resolve({ timedOut: true }), 3500);
-    });
-    const authPromise = supabase.auth
-      .getUser()
-      .then((res) => ({
-        timedOut: false as const,
-        user: res.data?.user ?? null,
-        error: res.error,
-      }))
-      .catch(() => ({
-        timedOut: false as const,
-        user: null,
-        error: new Error("auth_error"),
-      }))
-      .finally(() => {
-        if (timer) clearTimeout(timer);
-      });
-
-    const outcome = await Promise.race([authPromise, timeoutPromise]);
-    if (outcome.timedOut) {
-      timedOut = true;
-    } else {
-      verifiedUser = outcome.user;
-      authErrored = Boolean(outcome.error);
-    }
-  } catch {
+  const outcome = await withPromiseTimeout(supabase.auth.getUser(), 3500);
+  if (outcome.status === "timeout") {
+    transientFailure = true;
+  } else if (outcome.status === "rejected") {
     authErrored = true;
+    transientFailure = isTransientAuthError(outcome.error);
+  } else {
+    verifiedUser = outcome.value.data?.user ?? null;
+    authErrored = Boolean(outcome.value.error);
+    transientFailure = Boolean(
+      outcome.value.error && isTransientAuthError(outcome.value.error)
+    );
   }
 
-  // 4. Reject invalid/expired/revoked session cookies on protected routes before page shell renders
+  // 4. Reject invalid/expired/revoked session cookies on protected routes before page shell renders.
+  // Never clear session cookies on transient network/upstream failures so valid sessions recover once network stabilizes.
   if (
     protectedRoute &&
     isNavigationMethod &&
     !isServerActionPost &&
-    !timedOut &&
+    !transientFailure &&
     (!verifiedUser || authErrored)
   ) {
     const loginUrl = new URL("/login", canonicalOrigin);
