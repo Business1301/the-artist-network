@@ -1,10 +1,16 @@
 "use client";
 
-import { useState, Suspense } from "react";
+import { useRef, useState, Suspense } from "react";
 import Link from "next/link";
 import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
-import { signInAction, resetPasswordAction } from "@/app/auth/actions";
+import {
+  getCurrentUserWithStatus,
+  resetPasswordAction,
+  signInAction,
+  signOutAction,
+} from "@/app/auth/actions";
+import { useAuthSession } from "@/lib/auth/sessionContext";
 import { isSupabaseConfigured } from "@/lib/supabase/client";
 import { withPromiseTimeout } from "@/lib/supabase/authError";
 
@@ -16,11 +22,18 @@ interface LoginClientProps {
 
 function LoginForm({ redirectTo, isUnauthorized, isAuthTimeout }: LoginClientProps) {
   const configured = isSupabaseConfigured();
+  const sessionCtx = useAuthSession();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
+
+  const submitSeqRef = useRef(0);
+  const activeSubmitInFlightRef = useRef(false);
+  const lateTimedOutPromisesRef = useRef(0);
+  const orphanCookiePossibleRef = useRef(false);
+  const navigatingRef = useRef(false);
 
   // Modal for Forgot Password
   const [showForgotModal, setShowForgotModal] = useState(false);
@@ -51,6 +64,9 @@ function LoginForm({ redirectTo, isUnauthorized, isAuthTimeout }: LoginClientPro
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (isSubmitting || activeSubmitInFlightRef.current || navigatingRef.current) {
+      return;
+    }
     setNotice(null);
 
     const newErrors: { email?: string; password?: string } = {};
@@ -70,18 +86,47 @@ function LoginForm({ redirectTo, isUnauthorized, isAuthTimeout }: LoginClientPro
     setErrors(newErrors);
 
     if (Object.keys(newErrors).length === 0) {
+      const reqId = ++submitSeqRef.current;
+      activeSubmitInFlightRef.current = true;
       setIsSubmitting(true);
 
       try {
-        const outcome = await withPromiseTimeout(
-          signInAction({ email, password, redirectTo }),
-          15000
-        );
+        const hadPriorLateRequests = lateTimedOutPromisesRef.current > 0;
+        const actionPromise = signInAction({ email, password, redirectTo });
+        const outcome = await withPromiseTimeout(actionPromise, 15000);
 
         // Security: Clear password from state immediately
         setPassword("");
 
         if (outcome.status === "timeout") {
+          lateTimedOutPromisesRef.current += 1;
+          void actionPromise.then(
+            async (lateRes) => {
+              lateTimedOutPromisesRef.current = Math.max(
+                0,
+                lateTimedOutPromisesRef.current - 1
+              );
+              if (!lateRes?.success) {
+                return;
+              }
+              if (navigatingRef.current) {
+                return;
+              }
+              if (!activeSubmitInFlightRef.current) {
+                await signOutAction().catch(() => {});
+                sessionCtx?.markSignedOut();
+              } else {
+                orphanCookiePossibleRef.current = true;
+              }
+            },
+            () => {
+              lateTimedOutPromisesRef.current = Math.max(
+                0,
+                lateTimedOutPromisesRef.current - 1
+              );
+            }
+          );
+
           setNotice({
             message:
               "Sign-in timed out due to a network delay. Please try again.",
@@ -90,6 +135,11 @@ function LoginForm({ redirectTo, isUnauthorized, isAuthTimeout }: LoginClientPro
           return;
         }
         if (outcome.status === "rejected") {
+          if (orphanCookiePossibleRef.current) {
+            orphanCookiePossibleRef.current = false;
+            await signOutAction().catch(() => {});
+            sessionCtx?.markSignedOut();
+          }
           setNotice({
             message:
               "Unable to reach the sign-in service. Please check your connection and retry.",
@@ -98,17 +148,52 @@ function LoginForm({ redirectTo, isUnauthorized, isAuthTimeout }: LoginClientPro
           return;
         }
 
+        if (submitSeqRef.current !== reqId || navigatingRef.current) {
+          return;
+        }
+
         const res = outcome.value;
         if (res.success && res.redirectTo) {
+          if (hadPriorLateRequests || orphanCookiePossibleRef.current) {
+            orphanCookiePossibleRef.current = false;
+            const sessionCheck = await withPromiseTimeout(
+              getCurrentUserWithStatus(),
+              5000
+            );
+            if (
+              sessionCheck.status === "resolved" &&
+              sessionCheck.value.status === "authenticated" &&
+              sessionCheck.value.user &&
+              res.user &&
+              sessionCheck.value.user.id !== res.user.id
+            ) {
+              await signOutAction().catch(() => {});
+              sessionCtx?.markSignedOut();
+              setNotice({
+                message:
+                  "A prior timed-out sign-in settled late and conflicted with this session. Please sign in again.",
+                error: true,
+              });
+              return;
+            }
+          }
+
+          navigatingRef.current = true;
           if (typeof window !== "undefined") {
             localStorage.removeItem("tan_auth_user");
           }
           setNotice({ message: res.message || "Login successful! Redirecting..." });
           window.location.assign(res.redirectTo);
         } else {
+          if (orphanCookiePossibleRef.current) {
+            orphanCookiePossibleRef.current = false;
+            await signOutAction().catch(() => {});
+            sessionCtx?.markSignedOut();
+          }
           setNotice({ message: res.message || "Unable to sign in.", error: true });
         }
       } finally {
+        activeSubmitInFlightRef.current = false;
         setIsSubmitting(false);
       }
     }

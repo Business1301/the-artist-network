@@ -151,6 +151,8 @@ export async function signUpAction(formData: {
   };
 }
 
+const SERVER_SIGN_IN_BUDGET_MS = 12_000;
+
 /**
  * Server action for User Login
  */
@@ -159,6 +161,7 @@ export async function signInAction(formData: {
   password: string;
   redirectTo?: string;
 }): Promise<AuthResponse> {
+  const startedAt = Date.now();
   if (!isSupabaseConfigured()) {
     return {
       success: false,
@@ -183,7 +186,7 @@ export async function signInAction(formData: {
       email,
       password,
     }),
-    10000
+    9000
   );
 
   if (signInOutcome.status === "timeout") {
@@ -220,6 +223,16 @@ export async function signInAction(formData: {
     };
   }
 
+  const remainingBudgetMs = SERVER_SIGN_IN_BUDGET_MS - (Date.now() - startedAt);
+  if (remainingBudgetMs <= 500) {
+    await supabase.auth.signOut().catch(() => {});
+    return {
+      success: false,
+      message:
+        "Sign-in request timed out due to a temporary network delay. Please try again.",
+    };
+  }
+
   // Fetch the user's role exclusively from the database profiles table (fail-closed authorization)
   const profileOutcome = await withPromiseTimeout(
     Promise.resolve(
@@ -229,13 +242,14 @@ export async function signInAction(formData: {
         .eq("id", data.user.id)
         .single()
     ),
-    6000
+    Math.min(4500, remainingBudgetMs)
   );
 
   if (
     profileOutcome.status === "timeout" ||
     profileOutcome.status === "rejected" ||
-    (profileOutcome.value.error && isTransientAuthError(profileOutcome.value.error))
+    (profileOutcome.value.error && isTransientAuthError(profileOutcome.value.error)) ||
+    Date.now() - startedAt >= SERVER_SIGN_IN_BUDGET_MS
   ) {
     await supabase.auth.signOut().catch(() => {});
     return {
