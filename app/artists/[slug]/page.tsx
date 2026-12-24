@@ -10,11 +10,21 @@ import ShareArtistButton from "@/app/components/ShareArtistButton";
 import ArtistSocialLinks from "@/app/components/ArtistSocialLinks";
 import BookingEnquirySection from "@/app/components/BookingEnquirySection";
 import SafeOptimizedImage from "@/app/components/SafeOptimizedImage";
+import GoogleDriveVideoEmbed from "@/app/components/GoogleDriveVideoEmbed";
+import {
+  getSafeGoogleDriveUrls,
+  getSafeYouTubeEmbedSrc,
+  validateSafeExternalUrl,
+} from "@/lib/utils/mediaUrls";
 import {
   getPublicArtistBySlug,
   type ArtistProfileData,
 } from "@/app/actions/artist";
-import { getCachedPublishedArtistShowcase } from "@/lib/data/artists";
+import {
+  getCachedPublishedArtistShowcase,
+} from "@/lib/data/artists";
+import { getArtistUpcomingPublicEvents } from "@/lib/data/localEvents";
+import { formatLocalEventSchedule } from "@/lib/events/types";
 import { getCurrentUser } from "@/app/auth/actions";
 import { hasSupabaseAuthCookie } from "@/lib/supabase/authCache";
 
@@ -148,6 +158,107 @@ async function ArtistPricingCallout({ profile }: { profile: ArtistProfileData })
         </>
       )}
     </div>
+  );
+}
+
+async function ArtistUpcomingPerformancesSection({
+  artistId,
+}: {
+  artistId: string;
+}) {
+  const upcomingEvents = await getArtistUpcomingPublicEvents(artistId);
+  if (upcomingEvents.length === 0) {
+    return null;
+  }
+
+  return (
+    <section className="mb-10" aria-labelledby="upcoming-performances-heading">
+      <div className="flex items-center justify-between mb-4">
+        <h2
+          id="upcoming-performances-heading"
+          className="text-2xl font-black text-gray-900 tracking-tight"
+        >
+          Upcoming Performances
+        </h2>
+        <Link
+          href="/local-events"
+          className="text-xs font-bold text-purple-700 hover:text-purple-900"
+        >
+          All Local Events →
+        </Link>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        {upcomingEvents.map((event) => {
+          const safeTicketHref = event.ticket_url
+            ? validateSafeExternalUrl(event.ticket_url, {
+                requireHttps: false,
+              }).normalized
+            : null;
+
+          return (
+            <div
+              key={event.id}
+              className="bg-white rounded-2xl border border-gray-200/90 p-4 shadow-xs flex flex-col justify-between gap-3 hover:border-purple-200 transition-colors"
+            >
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-50 text-purple-800 border border-purple-200">
+                    {event.category}
+                  </span>
+                  <span className="text-[11px] font-semibold text-gray-500">
+                    {event.city}
+                  </span>
+                </div>
+                <p className="text-[11px] font-bold text-purple-700 uppercase tracking-wide">
+                  {formatLocalEventSchedule(event)}
+                </p>
+                <h3 className="text-sm font-extrabold text-gray-900 leading-snug">
+                  <Link
+                    href={`/local-events/${event.slug}`}
+                    className="hover:text-purple-700 transition-colors"
+                  >
+                    {event.title}
+                  </Link>
+                </h3>
+                <p className="text-xs text-gray-600">
+                  📍{" "}
+                  {event.venue_slug ? (
+                    <Link
+                      href={`/local-events/venues/${event.venue_slug}`}
+                      className="font-semibold text-gray-800 hover:text-purple-700 underline decoration-purple-300"
+                    >
+                      {event.venue_name}
+                    </Link>
+                  ) : (
+                    <span>{event.venue_name}</span>
+                  )}
+                </p>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-gray-100">
+                <Link
+                  href={`/local-events/${event.slug}`}
+                  className="text-xs font-bold text-purple-700 hover:underline"
+                >
+                  View Event →
+                </Link>
+                {safeTicketHref && (
+                  <a
+                    href={safeTicketHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[11px] font-semibold text-gray-600 hover:text-purple-700"
+                  >
+                    Tickets ↗
+                  </a>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 
@@ -491,70 +602,140 @@ async function ArtistProfileContent({ params }: PageProps) {
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {portfolio.map((item) => (
-                <div
-                  key={item.id}
-                  className="bg-white rounded-2xl border border-gray-200 overflow-hidden shadow-xs flex flex-col group"
-                >
-                  <div className="relative aspect-video bg-black overflow-hidden">
-                    {item.media_type === "youtube" ? (
-                      <iframe
-                        src={item.media_url}
-                        title={item.title}
-                        className="w-full h-full border-0"
-                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                        allowFullScreen
-                      />
-                    ) : item.media_type === "image" ? (
-                      <SafeOptimizedImage
-                        src={item.media_url}
-                        alt={item.title}
-                        width={640}
-                        height={360}
-                        sizes="(max-width: 640px) 100vw, 33vw"
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs text-white">
-                        <a
-                          href={item.media_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="underline hover:text-blue-300 font-semibold"
-                        >
-                          🎵 Listen to Audio Performance Track ↗
-                        </a>
+              {portfolio.map((item) => {
+                const youtubeEmbedSrc =
+                  item.media_type === "youtube"
+                    ? getSafeYouTubeEmbedSrc(item.media_url)
+                    : null;
+                const driveUrls =
+                  item.media_type === "gdrive"
+                    ? getSafeGoogleDriveUrls(item.media_url)
+                    : null;
+                const safeExternalHref = validateSafeExternalUrl(item.media_url, {
+                  allowRelative: true,
+                }).normalized;
+
+                return (
+                  <div
+                    key={item.id}
+                    className="bg-white rounded-2xl border border-gray-200 overflow-hidden shadow-xs flex flex-col group"
+                  >
+                    <div className="relative aspect-video bg-black overflow-hidden">
+                      {item.media_type === "youtube" ? (
+                        youtubeEmbedSrc ? (
+                          <iframe
+                            src={youtubeEmbedSrc}
+                            title={item.title}
+                            loading="lazy"
+                            referrerPolicy="strict-origin-when-cross-origin"
+                            className="w-full h-full border-0"
+                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                            allowFullScreen
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs text-zinc-300 bg-zinc-900">
+                            <span>YouTube video link unavailable.</span>
+                          </div>
+                        )
+                      ) : item.media_type === "gdrive" ? (
+                        <GoogleDriveVideoEmbed
+                          mediaUrl={item.media_url}
+                          title={item.title}
+                        />
+                      ) : item.media_type === "image" ? (
+                        <SafeOptimizedImage
+                          src={item.media_url}
+                          alt={item.title}
+                          width={640}
+                          height={360}
+                          sizes="(max-width: 640px) 100vw, 33vw"
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs text-white">
+                          {safeExternalHref ? (
+                            <a
+                              href={safeExternalHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="underline hover:text-blue-300 font-semibold"
+                            >
+                              {item.media_type === "audio"
+                                ? "🎵 Listen to Audio Performance Track ↗"
+                                : "🔗 Open External Performance Link ↗"}
+                            </a>
+                          ) : (
+                            <span className="text-zinc-400">Media link unavailable</span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {(item.title || item.description || driveUrls) && (
+                      <div className="p-3.5 space-y-1 flex-1 flex flex-col justify-between">
+                        <div>
+                          {item.title && (
+                            <h4 className="text-xs font-bold text-gray-900 truncate">
+                              {item.title}
+                            </h4>
+                          )}
+                          {item.description && (
+                            <p className="text-[11px] text-gray-500 mt-0.5 line-clamp-2 leading-relaxed">
+                              {item.description}
+                            </p>
+                          )}
+                        </div>
+                        {driveUrls && (
+                          <div className="pt-1.5">
+                            <a
+                              href={driveUrls.viewUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-purple-700 hover:text-purple-900 hover:underline"
+                            >
+                              Open in Google Drive ↗
+                            </a>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
-
-                  {item.title && (
-                    <div className="p-3">
-                      <h4 className="text-xs font-bold text-gray-900 truncate">
-                        {item.title}
-                      </h4>
-                    </div>
-                  )}
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </section>
 
-        {/* SECTION: ARTIST TERMS AND CONDITION */}
+        {/* SECTION: UPCOMING PERFORMANCES (Published Local Events) */}
+        <Suspense fallback={null}>
+          <ArtistUpcomingPerformancesSection artistId={profile.id} />
+        </Suspense>
+
+        {/* SECTION: ARTIST TERMS AND CONDITION (Compact Single-Card Design) */}
         {requirementsList.length > 0 && (
-          <section className="mb-12">
-            <h2 className="text-2xl font-black text-gray-900 tracking-tight mb-4">
+          <section className="mb-10" aria-labelledby="artist-terms-heading">
+            <h2
+              id="artist-terms-heading"
+              className="text-2xl font-black text-gray-900 tracking-tight mb-3.5"
+            >
               Artist Terms And Condition
             </h2>
 
-            <div className="bg-white rounded-2xl border border-gray-200/90 shadow-sm divide-y divide-gray-100 overflow-hidden">
-              {requirementsList.map((req, idx) => (
-                <div key={idx} className="p-4 sm:p-5 text-sm text-gray-700 leading-relaxed flex items-start gap-3">
-                  <span className="text-purple-600 font-bold mt-0.5">•</span>
-                  <span>{req}</span>
-                </div>
-              ))}
+            <div className="bg-white rounded-2xl border border-purple-100/90 shadow-sm px-4 py-3.5 sm:px-5 sm:py-4">
+              <ul className="space-y-1.5 sm:space-y-2">
+                {requirementsList.map((req, idx) => (
+                  <li
+                    key={idx}
+                    className="flex items-start gap-2.5 text-xs sm:text-sm text-gray-700 leading-snug"
+                  >
+                    <span
+                      className="w-1.5 h-1.5 rounded-full bg-purple-600 mt-1.5 flex-shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span>{req}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
           </section>
         )}

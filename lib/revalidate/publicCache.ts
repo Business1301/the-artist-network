@@ -27,3 +27,30 @@ export function revalidateArtistAccessRoutes() {
   revalidatePath("/opportunities/business-gigs");
   revalidatePath("/opportunities/business-gigs/[id]", "page");
 }
+
+/**
+ * Immediately invalidates cached public Local Events listings, event detail pages,
+ * public venue pages, and any associated Artist profile Upcoming Performances.
+ */
+export function revalidatePublicLocalEvents(options?: {
+  eventSlug?: string | null;
+  venueSlug?: string | null;
+  artistSlugs?: string[];
+}) {
+  updateTag("public-events");
+  revalidatePath("/local-events");
+  revalidatePath("/local-events/[slug]", "page");
+  revalidatePath("/local-events/venues/[slug]", "page");
+  revalidatePath("/artists/[slug]", "page");
+  if (options?.eventSlug?.trim()) {
+    revalidatePath(`/local-events/${options.eventSlug.trim()}`);
+  }
+  if (options?.venueSlug?.trim()) {
+    revalidatePath(`/local-events/venues/${options.venueSlug.trim()}`);
+  }
+  for (const artistSlug of options?.artistSlugs || []) {
+    if (artistSlug?.trim()) {
+      revalidatePath(`/artists/${artistSlug.trim()}`);
+    }
+  }
+}

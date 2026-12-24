@@ -9,9 +9,13 @@ import type { ArtistGigApplicationItem } from "@/lib/gigs/types";
 import ArtistEnquiriesInbox from "@/app/components/ArtistEnquiriesInbox";
 import ArtistGigApplicationsPanel from "@/app/components/artist/ArtistGigApplicationsPanel";
 import ArtistVerificationRequiredCard from "@/app/components/artist/ArtistVerificationRequiredCard";
+import ArtistLiveEventsPanel from "@/app/components/artist/ArtistLiveEventsPanel";
 import SafeOptimizedImage from "@/app/components/SafeOptimizedImage";
+import GoogleDriveVideoEmbed from "@/app/components/GoogleDriveVideoEmbed";
+import { getSafeGoogleDriveUrls, getSafeYouTubeEmbedSrc } from "@/lib/utils/mediaUrls";
 
 interface ArtistDashboardClientProps {
+  initialUserId?: string;
   initialUserEmail: string | null;
   initialProfile: ArtistProfileData | null;
   initialPortfolio: PortfolioItemData[];
@@ -40,6 +44,7 @@ const COMPLETENESS_FIELDS: CompletenessField[] = [
 ];
 
 export default function ArtistDashboardClient({
+  initialUserId,
   initialUserEmail,
   initialProfile,
   initialPortfolio,
@@ -48,7 +53,7 @@ export default function ArtistDashboardClient({
   canAccessBusinessOpportunities,
 }: ArtistDashboardClientProps) {
   const [activeTab, setActiveTab] = useState<
-    "overview" | "portfolio" | "enquiries" | "applications"
+    "overview" | "portfolio" | "enquiries" | "applications" | "events"
   >("overview");
 
   // Preloaded Database State — keep read-only sections synchronized cleanly with SSR updates
@@ -496,6 +501,16 @@ export default function ArtistDashboardClient({
           >
             Portfolio Media ({portfolio.length})
           </button>
+          <button
+            onClick={() => setActiveTab("events")}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+              activeTab === "events"
+                ? "bg-purple-600 text-white shadow-sm"
+                : "bg-white text-gray-600 hover:bg-gray-100"
+            }`}
+          >
+            My Live Events
+          </button>
         </div>
 
         {/* TAB 1: Overview & Actions */}
@@ -705,6 +720,38 @@ export default function ArtistDashboardClient({
               )}
             </div>
 
+            {/* Public Local Events & Live Performances */}
+            <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm hover:border-purple-200 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-purple-50 flex items-center justify-center text-lg shrink-0">
+                  🎭
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-gray-900">
+                    My Live Events &amp; Public Performances
+                  </h3>
+                  <p className="text-[11px] text-gray-500 mt-0.5">
+                    Publish upcoming live shows to Local Events or confirm venue invitations for your public profile.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <Link
+                  href="/local-events"
+                  className="px-3.5 py-2 rounded-xl border border-gray-200 hover:bg-gray-50 text-xs font-semibold text-gray-700"
+                >
+                  View Local Events →
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("events")}
+                  className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold cursor-pointer"
+                >
+                  Manage Live Events →
+                </button>
+              </div>
+            </div>
+
             {/* Gig Schedule & Calendar — Live */}
             <Link
               href="/dashboard/artist/calendar"
@@ -749,7 +796,7 @@ export default function ArtistDashboardClient({
                 <span className="text-3xl block mb-2">📸</span>
                 <p className="text-xs font-semibold text-gray-700">No media items uploaded yet.</p>
                 <p className="text-[11px] text-gray-400 mt-1 mb-4">
-                  Add performance photos and YouTube links to show venues your talent.
+                  Add performance photos, YouTube links, and public Google Drive videos to show venues your talent.
                 </p>
                 <Link
                   href="/dashboard/artist/edit"
@@ -760,41 +807,75 @@ export default function ArtistDashboardClient({
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {portfolio.map((item) => (
-                  <div
-                    key={item.id}
-                    className="rounded-xl border border-gray-200 overflow-hidden shadow-sm flex flex-col justify-between"
-                  >
-                    <div className="aspect-video bg-gray-100 relative overflow-hidden">
-                      {item.media_type === "image" ? (
-                        <SafeOptimizedImage
-                          src={item.media_url}
-                          alt={item.title}
-                          fill
-                          sizes="(max-width: 768px) 100vw, 33vw"
-                          className="object-cover"
-                        />
-                      ) : item.media_type === "youtube" ? (
-                        <iframe
-                          src={item.media_url}
-                          title={item.title}
-                          className="w-full h-full border-0"
-                          allowFullScreen
-                        />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center text-xs text-gray-500">
-                          🎵 Audio / Link
-                        </div>
-                      )}
-                      <span className="absolute top-2 left-2 px-2 py-0.5 rounded text-[10px] font-bold bg-black/60 text-white uppercase tracking-wider">
-                        {item.media_type}
-                      </span>
+                {portfolio.map((item) => {
+                  const safeYoutubeSrc =
+                    item.media_type === "youtube"
+                      ? getSafeYouTubeEmbedSrc(item.media_url)
+                      : null;
+                  const driveUrls =
+                    item.media_type === "gdrive"
+                      ? getSafeGoogleDriveUrls(item.media_url)
+                      : null;
+
+                  return (
+                    <div
+                      key={item.id}
+                      className="rounded-xl border border-gray-200 overflow-hidden shadow-sm flex flex-col justify-between"
+                    >
+                      <div className="aspect-video bg-gray-100 relative overflow-hidden">
+                        {item.media_type === "image" ? (
+                          <SafeOptimizedImage
+                            src={item.media_url}
+                            alt={item.title}
+                            fill
+                            sizes="(max-width: 768px) 100vw, 33vw"
+                            className="object-cover"
+                          />
+                        ) : item.media_type === "youtube" ? (
+                          safeYoutubeSrc ? (
+                            <iframe
+                              src={safeYoutubeSrc}
+                              title={item.title}
+                              loading="lazy"
+                              className="w-full h-full border-0"
+                              allowFullScreen
+                            />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center text-xs text-gray-500">
+                              Invalid YouTube URL
+                            </div>
+                          )
+                        ) : item.media_type === "gdrive" ? (
+                          <GoogleDriveVideoEmbed
+                            mediaUrl={item.media_url}
+                            title={item.title}
+                            compact
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center text-xs text-gray-500">
+                            🎵 Audio / Link
+                          </div>
+                        )}
+                        <span className="absolute top-2 left-2 z-20 px-2 py-0.5 rounded text-[10px] font-bold bg-black/60 text-white uppercase tracking-wider">
+                          {item.media_type === "gdrive" ? "Google Drive" : item.media_type}
+                        </span>
+                      </div>
+                      <div className="p-3 space-y-1">
+                        <h4 className="text-xs font-bold text-gray-900 truncate">{item.title}</h4>
+                        {driveUrls && (
+                          <a
+                            href={driveUrls.viewUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-block text-[11px] font-semibold text-purple-700 hover:underline"
+                          >
+                            Open in Google Drive ↗
+                          </a>
+                        )}
+                      </div>
                     </div>
-                    <div className="p-3">
-                      <h4 className="text-xs font-bold text-gray-900 truncate">{item.title}</h4>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -819,6 +900,17 @@ export default function ArtistDashboardClient({
               showPreserveApplicationsNote
             />
           ))}
+
+        {/* TAB 5: My Live Events (Lazy-loaded, isolated from private Calendar) */}
+        {activeTab === "events" && (
+          <ArtistLiveEventsPanel
+            artistId={initialUserId || profile?.id || ""}
+            artistCity={profile?.city}
+            artistState={profile?.state}
+            profileStatus={profile?.profile_status}
+            hasProfileRow={Boolean(profile)}
+          />
+        )}
       </div>
     </main>
   );

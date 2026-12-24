@@ -23,6 +23,12 @@ import BusinessGigsManager from "@/app/components/business/BusinessGigsManager";
 import BusinessTrustBadges from "@/app/components/business/BusinessTrustBadges";
 import BusinessPartnershipPanel from "@/app/components/business/BusinessPartnershipPanel";
 import BusinessVerificationPanel from "@/app/components/business/BusinessVerificationPanel";
+import BusinessLiveEventsPanel from "@/app/components/business/BusinessLiveEventsPanel";
+import { getMyBusinessLocalEventsAction } from "@/app/actions/localEvents";
+import type {
+  BusinessEventVenueSettings,
+  BusinessLocalEventItem,
+} from "@/lib/events/types";
 import {
   withPromiseTimeout,
   type TimedPromiseResult,
@@ -59,6 +65,7 @@ type DashboardTab =
   | "lineup"
   | "enquiries"
   | "gigs"
+  | "events"
   | "verification"
   | "partnership"
   | "shortlist"
@@ -201,6 +208,21 @@ export default function RestaurantDashboardClient({
   const gigsInFlightRef = useRef<Promise<void> | null>(null);
   const gigsReqIdRef = useRef<number>(0);
   const profileReqIdRef = useRef<number>(0);
+
+  // Lazy-loaded Manage Live Events state (0ms added to initial Business login/Enquiries load)
+  const [liveEvents, setLiveEvents] = useState<BusinessLocalEventItem[]>([]);
+  const [eventVenueSettings, setEventVenueSettings] =
+    useState<BusinessEventVenueSettings>({
+      allow_artist_venue_requests: false,
+      public_venue_tagline: null,
+      public_venue_address: null,
+    });
+  const [hasLoadedLiveEvents, setHasLoadedLiveEvents] = useState(false);
+  const [isLoadingLiveEvents, setIsLoadingLiveEvents] = useState(false);
+  const [liveEventsError, setLiveEventsError] = useState<string | null>(null);
+  const liveEventsLoadedRef = useRef<boolean>(false);
+  const liveEventsInFlightRef = useRef<Promise<void> | null>(null);
+  const liveEventsReqIdRef = useRef<number>(0);
 
   const refreshMyProfile = useCallback(async () => {
     const reqId = ++profileReqIdRef.current;
@@ -377,6 +399,60 @@ export default function RestaurantDashboardClient({
     [fetchPostedGigs]
   );
 
+  const fetchLiveEvents = useCallback(async (forceRefresh: boolean) => {
+    if (!forceRefresh && liveEventsLoadedRef.current) {
+      return;
+    }
+    if (liveEventsInFlightRef.current && !forceRefresh) {
+      return liveEventsInFlightRef.current;
+    }
+
+    const reqId = ++liveEventsReqIdRef.current;
+    setIsLoadingLiveEvents(true);
+    setLiveEventsError(null);
+    const work = (async () => {
+      try {
+        const outcome = await withPromiseTimeout(
+          getMyBusinessLocalEventsAction(),
+          DASHBOARD_ACTION_TIMEOUT_MS
+        );
+        if (liveEventsReqIdRef.current !== reqId) {
+          return;
+        }
+        if (outcome.status === "timeout") {
+          setLiveEventsError("Live events took too long to load. Please retry.");
+          return;
+        }
+        if (outcome.status === "rejected") {
+          setLiveEventsError("Unable to load venue events due to a network error.");
+          return;
+        }
+        if (!outcome.value.success || !outcome.value.data) {
+          setLiveEventsError(outcome.value.error || "Unable to load venue events.");
+          return;
+        }
+        setLiveEvents(outcome.value.data.events);
+        setEventVenueSettings(outcome.value.data.settings);
+        setLiveEventsError(null);
+        liveEventsLoadedRef.current = true;
+        setHasLoadedLiveEvents(true);
+      } finally {
+        if (liveEventsReqIdRef.current === reqId) {
+          liveEventsInFlightRef.current = null;
+          setIsLoadingLiveEvents(false);
+        }
+      }
+    })();
+
+    liveEventsInFlightRef.current = work;
+    return work;
+  }, []);
+
+  const ensureLiveEventsLoaded = useCallback(
+    () => fetchLiveEvents(false),
+    [fetchLiveEvents]
+  );
+
   const loadPostedGigs = useCallback(
     () => fetchPostedGigs(true),
     [fetchPostedGigs]
@@ -387,11 +463,13 @@ export default function RestaurantDashboardClient({
       setActiveTab(tab);
       if (tab === "gigs") {
         void ensurePostedGigsLoaded();
+      } else if (tab === "events") {
+        void ensureLiveEventsLoaded();
       } else if (tab === "verification") {
         void ensureVerificationAppsLoaded();
       }
     },
-    [ensurePostedGigsLoaded, ensureVerificationAppsLoaded]
+    [ensurePostedGigsLoaded, ensureLiveEventsLoaded, ensureVerificationAppsLoaded]
   );
 
   // Derived real counts
@@ -743,6 +821,20 @@ export default function RestaurantDashboardClient({
               )}
             </button>
             <button
+              onClick={() => handleSelectTab("events")}
+              className={`pb-3 px-2 text-sm font-bold border-b-2 transition-all whitespace-nowrap flex items-center gap-2 cursor-pointer ${activeTab === "events"
+                ? "border-purple-600 text-purple-600"
+                : "border-transparent text-gray-500 hover:text-gray-800"
+                }`}
+            >
+              Manage Live Events
+              {hasLoadedLiveEvents && !isLoadingLiveEvents && liveEvents.length > 0 && (
+                <span className="text-[11px] px-1.5 py-0.5 rounded-full font-bold bg-purple-100 text-purple-700">
+                  {liveEvents.length}
+                </span>
+              )}
+            </button>
+            <button
               onClick={() => handleSelectTab("enquiries")}
               className={`pb-3 px-2 text-sm font-bold border-b-2 transition-all whitespace-nowrap flex items-center gap-2 cursor-pointer ${activeTab === "enquiries"
                 ? "border-purple-600 text-purple-600"
@@ -854,6 +946,21 @@ export default function RestaurantDashboardClient({
                 setShowGigModal(true);
               }}
               onStatusChanged={(msg) => setGigBanner(msg)}
+            />
+          )}
+
+          {/* TAB: Manage Live Events — Lazy-Loaded DB */}
+          {activeTab === "events" && (
+            <BusinessLiveEventsPanel
+              profile={myProfile}
+              events={liveEvents}
+              venueSettings={eventVenueSettings}
+              isLoading={
+                isLoadingLiveEvents || (!hasLoadedLiveEvents && !liveEventsError)
+              }
+              loadError={liveEventsError}
+              onRetry={() => void fetchLiveEvents(true)}
+              onRefresh={() => fetchLiveEvents(true)}
             />
           )}
 

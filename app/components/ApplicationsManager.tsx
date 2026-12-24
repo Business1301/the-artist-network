@@ -936,13 +936,19 @@ export default function ApplicationsManager({
                           </div>
                         ) : (
                           <div className="w-16 h-16 rounded-xl bg-gray-100 border border-gray-200 shrink-0 flex items-center justify-center text-lg">
-                            {item.media_type === "youtube" ? "🎬" : item.media_type === "audio" ? "🎵" : "📎"}
+                            {item.media_type === "youtube"
+                              ? "🎬"
+                              : item.media_type === "gdrive"
+                              ? "🎞️"
+                              : item.media_type === "audio"
+                              ? "🎵"
+                              : "📎"}
                           </div>
                         )}
                         <div className="min-w-0 flex-1">
                           <span className="font-bold text-gray-900 block truncate">{item.title}</span>
                           <span className="text-[10px] text-gray-500 uppercase tracking-wider block">
-                            {item.media_type}
+                            {item.media_type === "gdrive" ? "Google Drive" : item.media_type}
                           </span>
                           <a
                             href={item.media_url}

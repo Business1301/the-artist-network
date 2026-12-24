@@ -9,6 +9,11 @@ import {
   revalidatePublicArtistCatalog,
 } from "@/lib/revalidate/publicCache";
 import { validateInstagramUrl, validateYouTubeUrl } from "@/lib/utils/socialUrls";
+import {
+  parseGoogleDriveVideoUrl,
+  parseYouTubeVideoUrl,
+  type PortfolioMediaType,
+} from "@/lib/utils/mediaUrls";
 
 export interface ArtistProfileData {
   id: string;
@@ -45,7 +50,7 @@ export interface PortfolioItemData {
   artist_id: string;
   title: string;
   description: string | null;
-  media_type: "image" | "youtube" | "audio" | "link";
+  media_type: PortfolioMediaType;
   media_url: string;
   thumbnail_url: string | null;
   display_order: number;
@@ -609,13 +614,66 @@ export async function getPublicArtistBySlug(slug: string): Promise<{
   return getPublicArtistBySlugCached(slug);
 }
 
+const ALLOWED_PORTFOLIO_MEDIA_TYPES = new Set<PortfolioMediaType>([
+  "image",
+  "youtube",
+  "gdrive",
+  "audio",
+  "link",
+]);
+
+function validatePortfolioMediaEntry(
+  mediaType: PortfolioMediaType,
+  rawUrl: string
+): { valid: boolean; normalizedUrl?: string; error?: string } {
+  if (!ALLOWED_PORTFOLIO_MEDIA_TYPES.has(mediaType)) {
+    return { valid: false, error: "Unsupported portfolio media type." };
+  }
+
+  if (mediaType === "youtube") {
+    const parsed = parseYouTubeVideoUrl(rawUrl);
+    if (!parsed.isValid || !parsed.embedUrl) {
+      return {
+        valid: false,
+        error:
+          parsed.error ||
+          "Please provide a valid YouTube video URL (arbitrary hosts are not allowed).",
+      };
+    }
+    return { valid: true, normalizedUrl: parsed.embedUrl };
+  }
+
+  if (mediaType === "gdrive") {
+    const parsed = parseGoogleDriveVideoUrl(rawUrl);
+    if (!parsed.isValid || !parsed.previewUrl) {
+      return {
+        valid: false,
+        error:
+          parsed.error ||
+          "Please provide a valid Google Drive file URL (https://drive.google.com/file/d/.../view).",
+      };
+    }
+    return { valid: true, normalizedUrl: parsed.previewUrl };
+  }
+
+  const urlCheck = normalizeOptionalHttpUrl(rawUrl, "Media URL");
+  if (!urlCheck.valid || !urlCheck.value) {
+    return {
+      valid: false,
+      error: urlCheck.error || "Please provide a valid URL starting with https://.",
+    };
+  }
+
+  return { valid: true, normalizedUrl: urlCheck.value };
+}
+
 /**
- * Add a new portfolio item (image, youtube, audio, or link)
+ * Add a new portfolio item (image, youtube, gdrive, audio, or link)
  */
 export async function addPortfolioItem(item: {
   title: string;
   description?: string;
-  media_type: "image" | "youtube" | "audio" | "link";
+  media_type: PortfolioMediaType;
   media_url: string;
   thumbnail_url?: string;
 }): Promise<{ success: boolean; message?: string; item?: PortfolioItemData }> {
@@ -647,21 +705,25 @@ export async function addPortfolioItem(item: {
     return { success: false, message: "Title and media URL are required." };
   }
 
-  const urlCheck = normalizeOptionalHttpUrl(item.media_url, "Media URL");
-  if (!urlCheck.valid || !urlCheck.value) {
+  if (item.title.trim().length > 160) {
+    return { success: false, message: "Item title must be 160 characters or fewer." };
+  }
+
+  const validated = validatePortfolioMediaEntry(item.media_type, item.media_url);
+  if (!validated.valid || !validated.normalizedUrl) {
     return {
       success: false,
-      message: urlCheck.error || "Please provide a valid URL starting with https://.",
+      message: validated.error || "Please provide a valid media URL.",
     };
   }
 
-  const normalizedUrl = urlCheck.value;
+  const normalizedUrl = validated.normalizedUrl;
   const stripQuery = (u: string) => {
     const idx = u.indexOf("?");
     return idx === -1 ? u : u.slice(0, idx);
   };
 
-  // Prevent duplicate image portfolio records referencing the same uploaded file
+  // Prevent duplicate portfolio records referencing the same uploaded image or video link
   const { data: existingItems } = await supabase
     .from("portfolio_items")
     .select("id, media_url, media_type, display_order")
@@ -669,16 +731,25 @@ export async function addPortfolioItem(item: {
 
   const normalizedBase = stripQuery(normalizedUrl);
   if (
-    item.media_type === "image" &&
-    (existingItems || []).some(
-      (existing) =>
-        existing.media_type === "image" &&
-        stripQuery(existing.media_url) === normalizedBase
-    )
+    (item.media_type === "image" &&
+      (existingItems || []).some(
+        (existing) =>
+          existing.media_type === "image" &&
+          stripQuery(existing.media_url) === normalizedBase
+      )) ||
+    ((item.media_type === "youtube" || item.media_type === "gdrive") &&
+      (existingItems || []).some(
+        (existing) =>
+          existing.media_type === item.media_type &&
+          existing.media_url === normalizedUrl
+      ))
   ) {
     return {
       success: false,
-      message: "This photo is already in your portfolio showcase.",
+      message:
+        item.media_type === "image"
+          ? "This photo is already in your portfolio showcase."
+          : "This video is already in your portfolio showcase.",
     };
   }
 
@@ -713,6 +784,105 @@ export async function addPortfolioItem(item: {
     success: true,
     message: "Portfolio item added successfully.",
     item: data as PortfolioItemData,
+  };
+}
+
+/**
+ * Update title, optional description, and URL of an existing portfolio item owned by the current artist.
+ */
+export async function updatePortfolioItem(
+  itemId: string,
+  updates: {
+    title: string;
+    description?: string;
+    media_url?: string;
+  }
+): Promise<{ success: boolean; message?: string; item?: PortfolioItemData }> {
+  const { supabase, user, message } = await requireArtistActionSession();
+  if (!supabase || !user) {
+    return { success: false, message: message || "Unauthorized." };
+  }
+
+  const { data: artistProfile } = await supabase
+    .from("artist_profiles")
+    .select("id, profile_status, slug")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  if (!artistProfile) {
+    return { success: false, message: "Artist profile not found." };
+  }
+
+  if (artistProfile.profile_status === "suspended") {
+    return {
+      success: false,
+      message: "Your profile is suspended. Contact support for assistance.",
+    };
+  }
+
+  const trimmedTitle = updates.title?.trim() || "";
+  if (!trimmedTitle) {
+    return { success: false, message: "Item title is required." };
+  }
+  if (trimmedTitle.length > 160) {
+    return { success: false, message: "Item title must be 160 characters or fewer." };
+  }
+
+  const { data: existing, error: fetchErr } = await supabase
+    .from("portfolio_items")
+    .select("*")
+    .eq("id", itemId)
+    .eq("artist_id", user.id)
+    .maybeSingle();
+
+  if (fetchErr || !existing) {
+    return { success: false, message: "Portfolio item not found." };
+  }
+
+  const existingMediaType = existing.media_type as PortfolioMediaType;
+  let nextMediaUrl = existing.media_url as string;
+
+  if (updates.media_url !== undefined) {
+    const trimmedUrl = updates.media_url.trim();
+    if (!trimmedUrl) {
+      return { success: false, message: "Media URL cannot be empty." };
+    }
+    const validated = validatePortfolioMediaEntry(existingMediaType, trimmedUrl);
+    if (!validated.valid || !validated.normalizedUrl) {
+      return {
+        success: false,
+        message: validated.error || "Please provide a valid media URL.",
+      };
+    }
+    nextMediaUrl = validated.normalizedUrl;
+  }
+
+  const { data: updated, error: updateErr } = await supabase
+    .from("portfolio_items")
+    .update({
+      title: trimmedTitle,
+      description: updates.description?.trim() || null,
+      media_url: nextMediaUrl,
+    })
+    .eq("id", itemId)
+    .eq("artist_id", user.id)
+    .select()
+    .single();
+
+  if (updateErr || !updated) {
+    return {
+      success: false,
+      message: updateErr?.message || "Failed to update portfolio item.",
+    };
+  }
+
+  revalidatePublicArtistCatalog(artistProfile.slug);
+  revalidateArtistAccessRoutes();
+
+  return {
+    success: true,
+    message: "Portfolio item updated.",
+    item: updated as PortfolioItemData,
   };
 }
 
