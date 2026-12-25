@@ -2432,3 +2432,12 @@ All 16 scenarios executed with real JWT-authenticated synthetic accounts on stag
   - **Classification:** 4s Test Polling Cutoff + Confirmed Client Hang / Silent Refresh Error Defects.
   - **Fix ([app/dashboard/restaurant/page.tsx](file:///c:/Users/mohit/OneDrive/Desktop/The%20Artist%20Network/app/dashboard/restaurant/page.tsx), [RestaurantDashboardClient.tsx](file:///c:/Users/mohit/OneDrive/Desktop/The%20Artist%20Network/app/dashboard/restaurant/RestaurantDashboardClient.tsx), [BusinessVerificationPanel.tsx](file:///c:/Users/mohit/OneDrive/Desktop/The%20Artist%20Network/app/components/business/BusinessVerificationPanel.tsx)):** Bounded `fetchVerificationApps`, `fetchPostedGigs`, and `refreshMyProfile` with `DASHBOARD_ACTION_TIMEOUT_MS = 10000` and monotonic request-ID superseding (`verificationReqIdRef`, `gigsReqIdRef`, `profileReqIdRef`) so stalled requests transition cleanly to Retry UI without marking tabs loaded and Retry never blocks on an abandoned promise; propagated `loadError`/`onRetryLoad` and `profileError`/`onRetryProfile` into `BusinessVerificationPanel`; added missing `catch` blocks on `handleOpenSignedDoc` and `handleSubmit`.
 
+---
+
+## 41. Phase 7 UI-Only Independent Release — Compact Artist Requirements Card (`feat/ui-compact-artist-requirements`)
+
+- **Scope (Zero Database / SQL Changes):**
+  - Redesigned `"Artist Terms And Condition"` in [app/artists/[slug]/page.tsx](file:///c:/Users/mohit/OneDrive/Desktop/The%20Artist%20Network/app/artists/%5Bslug%5D/page.tsx) into a compact single-card layout (Option A): `border-purple-100/90` white card with compact padding (`px-4 py-3.5 sm:px-5 sm:py-4`), removed horizontal `divide-y` row dividers, compact `ul.space-y-1.5 sm:space-y-2`, and small purple bullet dots (`w-1.5 h-1.5 rounded-full bg-purple-600`).
+  - Preserved all existing requirement copy and defaults verbatim without modifying stored records, SQL schemas, auth, RLS, or performance behavior.
+  - Isolated Google Drive portfolio gallery (`20261224000000`) and Local Events (`20261224000100`, `20261224000200`) separately on `feat/artist-gallery-local-events` (`dda43c5`) pending Staging/disposable DB verification.
+

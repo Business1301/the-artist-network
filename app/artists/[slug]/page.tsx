@@ -541,20 +541,31 @@ async function ArtistProfileContent({ params }: PageProps) {
           )}
         </section>
 
-        {/* SECTION: ARTIST TERMS AND CONDITION */}
+        {/* SECTION: ARTIST TERMS AND CONDITION (Compact Single-Card Design) */}
         {requirementsList.length > 0 && (
-          <section className="mb-12">
-            <h2 className="text-2xl font-black text-gray-900 tracking-tight mb-4">
+          <section className="mb-10" aria-labelledby="artist-terms-heading">
+            <h2
+              id="artist-terms-heading"
+              className="text-2xl font-black text-gray-900 tracking-tight mb-3.5"
+            >
               Artist Terms And Condition
             </h2>
 
-            <div className="bg-white rounded-2xl border border-gray-200/90 shadow-sm divide-y divide-gray-100 overflow-hidden">
-              {requirementsList.map((req, idx) => (
-                <div key={idx} className="p-4 sm:p-5 text-sm text-gray-700 leading-relaxed flex items-start gap-3">
-                  <span className="text-purple-600 font-bold mt-0.5">•</span>
-                  <span>{req}</span>
-                </div>
-              ))}
+            <div className="bg-white rounded-2xl border border-purple-100/90 shadow-sm px-4 py-3.5 sm:px-5 sm:py-4">
+              <ul className="space-y-1.5 sm:space-y-2">
+                {requirementsList.map((req, idx) => (
+                  <li
+                    key={idx}
+                    className="flex items-start gap-2.5 text-xs sm:text-sm text-gray-700 leading-snug"
+                  >
+                    <span
+                      className="w-1.5 h-1.5 rounded-full bg-purple-600 mt-1.5 flex-shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span>{req}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
           </section>
         )}
