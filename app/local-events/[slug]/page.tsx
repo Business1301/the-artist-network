@@ -240,7 +240,6 @@ async function LocalEventDetailContent({ params }: PageProps) {
                     </div>
                     <p className="text-xs text-gray-500 capitalize truncate">
                       {artist.category}
-                      {artist.billing_note ? ` • ${artist.billing_note}` : ""}
                     </p>
                   </div>
                   <span className="text-xs font-bold text-purple-600 shrink-0">

@@ -50,7 +50,6 @@ export interface LocalEventConfirmedArtist {
   category: string;
   is_verified: boolean;
   profile_image_url: string | null;
-  billing_note?: string | null;
 }
 
 export interface PublicLocalEvent {

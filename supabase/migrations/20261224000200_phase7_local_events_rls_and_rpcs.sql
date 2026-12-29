@@ -19,10 +19,8 @@ ALTER TABLE public.local_event_venue_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.local_event_audit_logs ENABLE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE public.local_events FROM PUBLIC, anon, authenticated;
-GRANT SELECT ON TABLE public.local_events TO anon, authenticated;
 
 REVOKE ALL ON TABLE public.local_event_artists FROM PUBLIC, anon, authenticated;
-GRANT SELECT ON TABLE public.local_event_artists TO anon, authenticated;
 
 REVOKE ALL ON TABLE public.local_event_venue_settings FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON TABLE public.local_event_venue_settings TO authenticated;
@@ -66,8 +64,7 @@ AS $$
 $$;
 
 ALTER FUNCTION public._is_local_event_organizer_active(UUID, TEXT) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public._is_local_event_organizer_active(UUID, TEXT) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public._is_local_event_organizer_active(UUID, TEXT) TO authenticated;
+REVOKE ALL ON FUNCTION public._is_local_event_organizer_active(UUID, TEXT) FROM PUBLIC, anon, authenticated;
 
 CREATE OR REPLACE FUNCTION public._is_local_event_associated_artist(
   p_event_id UUID,
@@ -89,8 +86,7 @@ AS $$
 $$;
 
 ALTER FUNCTION public._is_local_event_associated_artist(UUID, UUID) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public._is_local_event_associated_artist(UUID, UUID) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public._is_local_event_associated_artist(UUID, UUID) TO authenticated;
+REVOKE ALL ON FUNCTION public._is_local_event_associated_artist(UUID, UUID) FROM PUBLIC, anon, authenticated;
 
 CREATE OR REPLACE FUNCTION public._is_local_event_owner_or_venue(
   p_event_id UUID,
@@ -111,8 +107,7 @@ AS $$
 $$;
 
 ALTER FUNCTION public._is_local_event_owner_or_venue(UUID, UUID) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public._is_local_event_owner_or_venue(UUID, UUID) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public._is_local_event_owner_or_venue(UUID, UUID) TO authenticated;
+REVOKE ALL ON FUNCTION public._is_local_event_owner_or_venue(UUID, UUID) FROM PUBLIC, anon, authenticated;
 
 CREATE OR REPLACE FUNCTION public._is_public_local_event(
   p_event_id UUID
@@ -134,64 +129,34 @@ AS $$
 $$;
 
 ALTER FUNCTION public._is_public_local_event(UUID) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public._is_public_local_event(UUID) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public._is_public_local_event(UUID) TO authenticated;
+REVOKE ALL ON FUNCTION public._is_public_local_event(UUID) FROM PUBLIC, anon, authenticated;
 
 -- ------------------------------------------------------------------------------
 -- 3. Row Level Security Policies
+--    Direct reads on local_events & local_event_artists are disabled for anon
+--    and non-admin authenticated callers; all public/dashboard queries use narrow
+--    SECURITY DEFINER RPCs.
 -- ------------------------------------------------------------------------------
 
 -- local_events
 DROP POLICY IF EXISTS "Public can view active published local events" ON public.local_events;
-CREATE POLICY "Public can view active published local events"
-  ON public.local_events
-  FOR SELECT
-  TO anon, authenticated
-  USING (
-    status = 'published'
-    AND moderation_status = 'active'
-    AND public._is_local_event_organizer_active(organizer_id, organizer_role)
-  );
-
 DROP POLICY IF EXISTS "Organizers venues artists and admins can view relevant local events" ON public.local_events;
-CREATE POLICY "Organizers venues artists and admins can view relevant local events"
+DROP POLICY IF EXISTS "Admins only direct read local events" ON public.local_events;
+CREATE POLICY "Admins only direct read local events"
   ON public.local_events
   FOR SELECT
   TO authenticated
-  USING (
-    organizer_id = auth.uid()
-    OR venue_business_id = auth.uid()
-    OR public._is_local_event_associated_artist(id, auth.uid())
-    OR public.is_admin()
-  );
+  USING (public.is_admin());
 
 -- local_event_artists
 DROP POLICY IF EXISTS "Public can view confirmed artists on published local events" ON public.local_event_artists;
-CREATE POLICY "Public can view confirmed artists on published local events"
-  ON public.local_event_artists
-  FOR SELECT
-  TO anon, authenticated
-  USING (
-    association_status = 'confirmed'
-    AND public._is_public_local_event(event_id)
-    AND EXISTS (
-      SELECT 1
-      FROM public.artist_profiles AS ap
-      WHERE ap.id = local_event_artists.artist_id
-        AND ap.profile_status = 'published'
-    )
-  );
-
 DROP POLICY IF EXISTS "Artists organizers venues and admins can view relevant associations" ON public.local_event_artists;
-CREATE POLICY "Artists organizers venues and admins can view relevant associations"
+DROP POLICY IF EXISTS "Admins only direct read local event artists" ON public.local_event_artists;
+CREATE POLICY "Admins only direct read local event artists"
   ON public.local_event_artists
   FOR SELECT
   TO authenticated
-  USING (
-    artist_id = auth.uid()
-    OR public._is_local_event_owner_or_venue(event_id, auth.uid())
-    OR public.is_admin()
-  );
+  USING (public.is_admin());
 
 -- local_event_venue_settings
 DROP POLICY IF EXISTS "Businesses can view their own event venue settings" ON public.local_event_venue_settings;
@@ -311,8 +276,7 @@ BEGIN
               'slug', ap.slug,
               'category', ap.category,
               'is_verified', ap.is_verified,
-              'profile_image_url', ap.profile_image_url,
-              'billing_note', lea.billing_note
+              'profile_image_url', ap.profile_image_url
             )
             ORDER BY (lea.initiated_by = 'artist') DESC, lea.created_at ASC
           )
@@ -485,8 +449,7 @@ AS $$
             'slug', ap.slug,
             'category', ap.category,
             'is_verified', ap.is_verified,
-            'profile_image_url', ap.profile_image_url,
-            'billing_note', lea.billing_note
+            'profile_image_url', ap.profile_image_url
           )
           ORDER BY (lea.initiated_by = 'artist') DESC, lea.created_at ASC
         )
