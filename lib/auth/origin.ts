@@ -9,9 +9,58 @@ const TRUSTED_PRODUCTION_ORIGINS = new Set<string>([
 ]);
 
 const LOOPBACK_HOST_REGEX = /^(localhost|127\.0\.0\.1)(:\d+)?$/i;
+const VERCEL_PREVIEW_HOST_REGEX = /^the-artist-network-[a-z0-9-]+\.vercel\.app$/i;
 
 function isCloudDeployment(): boolean {
   return process.env.VERCEL === "1" || process.env.NETLIFY === "true";
+}
+
+function getTrustedVercelPreviewHosts(): Set<string> {
+  const hosts = new Set<string>();
+  if (process.env.VERCEL !== "1" || process.env.VERCEL_ENV !== "preview") {
+    return hosts;
+  }
+
+  for (const raw of [
+    process.env.VERCEL_BRANCH_URL?.trim(),
+    process.env.VERCEL_URL?.trim(),
+  ]) {
+    if (!raw) continue;
+    const cleaned = raw.replace(/^https?:\/\//i, "").replace(/\/.*$/, "").toLowerCase();
+    if (VERCEL_PREVIEW_HOST_REGEX.test(cleaned)) {
+      hosts.add(cleaned);
+    }
+  }
+
+  return hosts;
+}
+
+function resolveTrustedVercelPreviewOrigin(
+  candidateHosts: Array<string | undefined | null>
+): string | null {
+  const allowedHosts = getTrustedVercelPreviewHosts();
+  if (allowedHosts.size === 0) {
+    return null;
+  }
+
+  for (const raw of candidateHosts) {
+    const cleaned = raw?.split(",")[0]?.trim().toLowerCase() || "";
+    if (cleaned && allowedHosts.has(cleaned)) {
+      return `https://${cleaned}`;
+    }
+  }
+
+  const branchHost = process.env.VERCEL_BRANCH_URL?.trim().toLowerCase();
+  if (branchHost && allowedHosts.has(branchHost)) {
+    return `https://${branchHost}`;
+  }
+
+  const deployHost = process.env.VERCEL_URL?.trim().toLowerCase();
+  if (deployHost && allowedHosts.has(deployHost)) {
+    return `https://${deployHost}`;
+  }
+
+  return null;
 }
 
 function resolveAllowedConfiguredOrigin(): string | null {
@@ -50,8 +99,18 @@ function resolveAllowedConfiguredOrigin(): string | null {
  * Strictly pinned to an explicit trusted-origin allowlist with Vercel as primary
  * Production origin so arbitrary Host, X-Forwarded-Host, Origin, Referer,
  * or untrusted preview subdomains can never hijack redirect destinations.
+ * On Vercel Preview deployments (`VERCEL_ENV === "preview"`), allows only
+ * Vercel-injected preview hosts matching this project (`the-artist-network-*.vercel.app`).
  */
 export function getCanonicalSiteOrigin(request?: NextRequest): string {
+  const previewOrigin = resolveTrustedVercelPreviewOrigin([
+    request?.nextUrl.host,
+    request?.headers.get("host"),
+  ]);
+  if (previewOrigin) {
+    return previewOrigin;
+  }
+
   const configuredOrigin = resolveAllowedConfiguredOrigin();
   if (configuredOrigin) {
     return configuredOrigin;
@@ -85,6 +144,11 @@ export function getCanonicalSiteOrigin(request?: NextRequest): string {
  * arbitrary Host/Origin/Referer/X-Forwarded-Host domains.
  */
 export function getServerActionSiteOrigin(hostHeader?: string | null): string {
+  const previewOrigin = resolveTrustedVercelPreviewOrigin([hostHeader]);
+  if (previewOrigin) {
+    return previewOrigin;
+  }
+
   const configuredOrigin = resolveAllowedConfiguredOrigin();
   if (configuredOrigin) {
     return configuredOrigin;

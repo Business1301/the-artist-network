@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 export const ARTIST_MEDIA_BUCKET = "artist-media";
+export const EVENT_POSTERS_BUCKET = "event-posters";
 export const MAX_ARTIST_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
 export const UPLOAD_TIMEOUT_MS = 25000;
 
@@ -128,25 +129,20 @@ function withPromiseTimeout<T>(
   });
 }
 
-/**
- * Validate format + size, verify fresh client session, compute fingerprint,
- * and upload image to Supabase Storage `artist-media` under the artist's UID folder.
- *
- * Uses deterministic in-folder paths (`profile.<ext>`, `cover.<ext>`,
- * `portfolio-<hash>.<ext>`) with `upsert: true` so repeated uploads overwrite
- * cleanly instead of leaving orphaned objects behind (compatible with RLS policies
- * `artist_upload_own_folder` + `artist_update_own_files` with zero DELETE needed).
- */
-export async function uploadArtistMediaImage({
+async function uploadValidatedImageToBucket({
   supabase,
+  bucket,
   userId,
-  slot,
+  buildPath,
+  roleLabel,
   file,
   onProgress,
 }: {
   supabase: SupabaseClient;
+  bucket: string;
   userId: string;
-  slot: ArtistMediaSlot;
+  buildPath: (ext: string, fingerprint: string) => string;
+  roleLabel: string;
   file: File;
   onProgress?: (percent: number, stage: string) => void;
 }): Promise<UploadArtistMediaResult> {
@@ -202,7 +198,12 @@ export async function uploadArtistMediaImage({
   }
 
   // Reject mismatch if a dangerous/corrupted non-image claims to have a .jpg/.png name
-  if (normalizedBrowserMime && normalizedBrowserMime !== "application/octet-stream" && !ARTIST_IMAGE_MIME_TO_EXT[normalizedBrowserMime] && !magic) {
+  if (
+    normalizedBrowserMime &&
+    normalizedBrowserMime !== "application/octet-stream" &&
+    !ARTIST_IMAGE_MIME_TO_EXT[normalizedBrowserMime] &&
+    !magic
+  ) {
     return {
       success: false,
       code: "invalid_file",
@@ -222,14 +223,14 @@ export async function uploadArtistMediaImage({
       return {
         success: false,
         code: "session_expired",
-        error: "Your sign-in session has expired. Please refresh or sign in again before uploading photos.",
+        error: "Your sign-in session has expired. Please refresh or sign in again before uploading images.",
       };
     }
     if (authRes.data.user.id !== userId) {
       return {
         success: false,
         code: "session_expired",
-        error: "Active account changed in another tab. Refresh this page before uploading photos.",
+        error: "Active account changed in another tab. Refresh this page before uploading images.",
       };
     }
   } catch (err: unknown) {
@@ -243,18 +244,18 @@ export async function uploadArtistMediaImage({
 
   onProgress?.(55, "Preparing upload...");
   const fingerprint = await computeFileFingerprint(file, buffer);
-  const storagePath =
-    slot === "portfolio"
-      ? `${userId}/portfolio-${fingerprint}.${safeExt}`
-      : `${userId}/${slot}.${safeExt}`;
+  const storagePath = buildPath(safeExt, fingerprint);
 
-  onProgress?.(75, "Uploading photo...");
+  onProgress?.(75, "Uploading image...");
 
   try {
     const uploadRes = await withPromiseTimeout(
-      supabase.storage.from(ARTIST_MEDIA_BUCKET).upload(storagePath, file, {
+      supabase.storage.from(bucket).upload(storagePath, file, {
         upsert: true,
-        contentType: detectedMime === "image/jpg" || detectedMime === "image/pjpeg" ? "image/jpeg" : detectedMime,
+        contentType:
+          detectedMime === "image/jpg" || detectedMime === "image/pjpeg"
+            ? "image/jpeg"
+            : detectedMime,
         cacheControl: "3600",
       }),
       UPLOAD_TIMEOUT_MS,
@@ -263,11 +264,16 @@ export async function uploadArtistMediaImage({
 
     if (uploadRes.error) {
       const lower = (uploadRes.error.message || "").toLowerCase();
-      if (lower.includes("jwt") || lower.includes("token") || lower.includes("unauthorized") || lower.includes("row-level security")) {
+      if (
+        lower.includes("jwt") ||
+        lower.includes("token") ||
+        lower.includes("unauthorized") ||
+        lower.includes("row-level security")
+      ) {
         return {
           success: false,
           code: "session_expired",
-          error: "Permission or session error while uploading. Please sign in again and ensure you are signed in with your Artist account.",
+          error: `Permission or session error while uploading. Please ensure you are signed in with your active ${roleLabel} account.`,
         };
       }
       return {
@@ -287,9 +293,7 @@ export async function uploadArtistMediaImage({
   }
 
   onProgress?.(95, "Finalizing image URL...");
-  const { data: urlData } = supabase.storage
-    .from(ARTIST_MEDIA_BUCKET)
-    .getPublicUrl(storagePath);
+  const { data: urlData } = supabase.storage.from(bucket).getPublicUrl(storagePath);
 
   const baseUrl = urlData.publicUrl;
   const publicUrl = `${baseUrl}?v=${Date.now()}`;
@@ -302,4 +306,60 @@ export async function uploadArtistMediaImage({
     storagePath,
     fingerprint,
   };
+}
+
+/**
+ * Validate and upload Artist profile, cover, or portfolio image to `artist-media`.
+ */
+export async function uploadArtistMediaImage({
+  supabase,
+  userId,
+  slot,
+  file,
+  onProgress,
+}: {
+  supabase: SupabaseClient;
+  userId: string;
+  slot: ArtistMediaSlot;
+  file: File;
+  onProgress?: (percent: number, stage: string) => void;
+}): Promise<UploadArtistMediaResult> {
+  return uploadValidatedImageToBucket({
+    supabase,
+    bucket: ARTIST_MEDIA_BUCKET,
+    userId,
+    roleLabel: "Artist",
+    buildPath: (safeExt, fingerprint) =>
+      slot === "portfolio"
+        ? `${userId}/portfolio-${fingerprint}.${safeExt}`
+        : `${userId}/${slot}.${safeExt}`,
+    file,
+    onProgress,
+  });
+}
+
+/**
+ * Validate and upload a Local Event poster image to `event-posters`
+ * (accessible to active Artist or Business organizers under their own folder).
+ */
+export async function uploadEventPosterImage({
+  supabase,
+  userId,
+  file,
+  onProgress,
+}: {
+  supabase: SupabaseClient;
+  userId: string;
+  file: File;
+  onProgress?: (percent: number, stage: string) => void;
+}): Promise<UploadArtistMediaResult> {
+  return uploadValidatedImageToBucket({
+    supabase,
+    bucket: EVENT_POSTERS_BUCKET,
+    userId,
+    roleLabel: "Artist or Business",
+    buildPath: (safeExt, fingerprint) => `${userId}/event-${fingerprint}.${safeExt}`,
+    file,
+    onProgress,
+  });
 }

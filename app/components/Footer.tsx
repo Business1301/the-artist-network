@@ -31,6 +31,7 @@ export default function Footer({
   // Build role-aware navigation columns
   const platformLinks = [
     { label: "Discover Artists", href: "/artists" },
+    { label: "Local Events", href: "/local-events" },
     { label: "Categories", href: "/categories" },
     { label: "Opportunities Preview", href: "/opportunities" },
     { label: "How It Works", href: "/#how-it-works" },

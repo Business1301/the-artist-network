@@ -9,7 +9,16 @@ import {
   addPortfolioItem,
   deletePortfolioItem,
   reorderPortfolioItems,
+  updatePortfolioItem,
 } from "@/app/actions/artist";
+import GoogleDriveVideoEmbed from "@/app/components/GoogleDriveVideoEmbed";
+import {
+  getSafeGoogleDriveUrls,
+  getSafeYouTubeEmbedSrc,
+  parseGoogleDriveVideoUrl,
+  parseYouTubeVideoUrl,
+  type PortfolioMediaType,
+} from "@/lib/utils/mediaUrls";
 import {
   stripUrlQuery,
   suggestTitleFromFilename,
@@ -43,12 +52,18 @@ export default function PortfolioManager({
   // New Item Form State
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [mediaType, setMediaType] = useState<"image" | "youtube" | "audio" | "link">("image");
+  const [mediaType, setMediaType] = useState<PortfolioMediaType>("image");
   const [mediaUrl, setMediaUrl] = useState("");
   const [localPreviewUrl, setLocalPreviewUrl] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadStage, setUploadStage] = useState("");
+
+  // Edit Existing Item State
+  const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editDescription, setEditDescription] = useState("");
+  const [editMediaUrl, setEditMediaUrl] = useState("");
 
   const submitLockRef = useRef(false);
 
@@ -73,21 +88,22 @@ export default function PortfolioManager({
     revokePreview();
   };
 
-  // Helper: Extract YouTube Embed URL
-  const getYouTubeEmbedUrl = (url: string) => {
-    try {
-      const parsed = new URL(url);
-      if (parsed.hostname.includes("youtu.be")) {
-        return `https://www.youtube.com/embed/${parsed.pathname.slice(1)}`;
-      }
-      const v = parsed.searchParams.get("v");
-      if (v) {
-        return `https://www.youtube.com/embed/${v}`;
-      }
-      return url;
-    } catch {
-      return url;
-    }
+  const resetEditState = () => {
+    setEditingItemId(null);
+    setEditTitle("");
+    setEditDescription("");
+    setEditMediaUrl("");
+  };
+
+  const startEditingItem = (item: PortfolioItemData) => {
+    setStatusMessage(null);
+    setConfirmDeleteId(null);
+    setIsAdding(false);
+    resetFormState();
+    setEditingItemId(item.id);
+    setEditTitle(item.title || "");
+    setEditDescription(item.description || "");
+    setEditMediaUrl(item.media_url || "");
   };
 
   // Upload image to Supabase Storage with magic-byte validation, session check, and content hashing
@@ -182,21 +198,50 @@ export default function PortfolioManager({
 
     let finalUrl = mediaUrl.trim();
     if (mediaType === "youtube") {
-      finalUrl = getYouTubeEmbedUrl(finalUrl);
+      const parsedYt = parseYouTubeVideoUrl(finalUrl);
+      if (!parsedYt.isValid || !parsedYt.embedUrl) {
+        setStatusMessage({
+          type: "error",
+          text: parsedYt.error || "Please enter a valid YouTube video URL.",
+        });
+        return;
+      }
+      finalUrl = parsedYt.embedUrl;
+    } else if (mediaType === "gdrive") {
+      const parsedDrive = parseGoogleDriveVideoUrl(finalUrl);
+      if (!parsedDrive.isValid || !parsedDrive.previewUrl) {
+        setStatusMessage({
+          type: "error",
+          text:
+            parsedDrive.error ||
+            "Please enter a valid Google Drive file URL (https://drive.google.com/file/d/.../view).",
+        });
+        return;
+      }
+      finalUrl = parsedDrive.previewUrl;
     }
 
     const finalBase = stripUrlQuery(finalUrl);
     if (
-      mediaType === "image" &&
-      items.some(
-        (existing) =>
-          existing.media_type === "image" &&
-          stripUrlQuery(existing.media_url) === finalBase
-      )
+      (mediaType === "image" &&
+        items.some(
+          (existing) =>
+            existing.media_type === "image" &&
+            stripUrlQuery(existing.media_url) === finalBase
+        )) ||
+      ((mediaType === "youtube" || mediaType === "gdrive") &&
+        items.some(
+          (existing) =>
+            existing.media_type === mediaType &&
+            existing.media_url === finalUrl
+        ))
     ) {
       setStatusMessage({
         type: "error",
-        text: "This photo is already saved in your portfolio.",
+        text:
+          mediaType === "image"
+            ? "This photo is already saved in your portfolio."
+            : "This video is already saved in your portfolio.",
       });
       return;
     }
@@ -220,6 +265,81 @@ export default function PortfolioManager({
         setStatusMessage({ type: "success", text: "Portfolio item added and saved!" });
         resetFormState();
         setIsAdding(false);
+        router.refresh();
+      } finally {
+        submitLockRef.current = false;
+      }
+    });
+  };
+
+  // Save Edited Item
+  const handleUpdateItem = (e: React.FormEvent, item: PortfolioItemData) => {
+    e.preventDefault();
+    if (isPending || isUploading || submitLockRef.current) return;
+
+    if (!editTitle.trim()) {
+      setStatusMessage({ type: "error", text: "Item title is required." });
+      return;
+    }
+
+    let nextUrl = editMediaUrl.trim();
+    if (item.media_type !== "image") {
+      if (!nextUrl) {
+        setStatusMessage({ type: "error", text: "Media URL is required." });
+        return;
+      }
+      if (item.media_type === "youtube") {
+        const parsedYt = parseYouTubeVideoUrl(nextUrl);
+        if (!parsedYt.isValid || !parsedYt.embedUrl) {
+          setStatusMessage({
+            type: "error",
+            text: parsedYt.error || "Please enter a valid YouTube video URL.",
+          });
+          return;
+        }
+        nextUrl = parsedYt.embedUrl;
+      } else if (item.media_type === "gdrive") {
+        const parsedDrive = parseGoogleDriveVideoUrl(nextUrl);
+        if (!parsedDrive.isValid || !parsedDrive.previewUrl) {
+          setStatusMessage({
+            type: "error",
+            text:
+              parsedDrive.error ||
+              "Please enter a valid Google Drive file link.",
+          });
+          return;
+        }
+        nextUrl = parsedDrive.previewUrl;
+      }
+    }
+
+    submitLockRef.current = true;
+    startTransition(async () => {
+      try {
+        const res = await updatePortfolioItem(item.id, {
+          title: editTitle,
+          description: editDescription,
+          media_url: item.media_type === "image" ? undefined : nextUrl,
+        });
+
+        if (!res.success || !res.item) {
+          setStatusMessage({
+            type: "error",
+            text: res.message || "Failed to update portfolio item.",
+          });
+          return;
+        }
+
+        onItemsChange(
+          items.map((existing) =>
+            existing.id === item.id ? res.item! : existing
+          )
+        );
+        setStatusMessage({
+          type: "success",
+          text: res.message || "Portfolio item updated.",
+        });
+        resetEditState();
         router.refresh();
       } finally {
         submitLockRef.current = false;
@@ -291,7 +411,7 @@ export default function PortfolioManager({
             <span>🎨</span> Portfolio &amp; Media Showcase
           </h2>
           <p className="text-xs text-gray-500 mt-1">
-            Add high-resolution performance photos and embedded YouTube videos to showcase your live acts.
+            Add performance photos, YouTube videos, and public Google Drive video links to showcase your live acts.
           </p>
         </div>
 
@@ -301,6 +421,7 @@ export default function PortfolioManager({
             disabled={!hasSavedProfile}
             onClick={() => {
               setStatusMessage(null);
+              resetEditState();
               setIsAdding(true);
             }}
             className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 disabled:bg-gray-200 disabled:text-gray-500 disabled:cursor-not-allowed text-white text-xs font-bold shadow-sm transition-colors self-start sm:self-auto"
@@ -375,7 +496,7 @@ export default function PortfolioManager({
                 <select
                   value={mediaType}
                   onChange={(e) => {
-                    const nextType = e.target.value as "image" | "youtube" | "audio" | "link";
+                    const nextType = e.target.value as PortfolioMediaType;
                     setMediaType(nextType);
                     setMediaUrl("");
                     revokePreview();
@@ -384,6 +505,7 @@ export default function PortfolioManager({
                 >
                   <option value="image">📸 Performance Photograph</option>
                   <option value="youtube">🎥 YouTube Video Embed</option>
+                  <option value="gdrive">🎬 Google Drive Video Link</option>
                   <option value="audio">🎵 Audio Track (SoundCloud/Spotify/MP3)</option>
                   <option value="link">🔗 External Portfolio Link</option>
                 </select>
@@ -425,7 +547,9 @@ export default function PortfolioManager({
                 {mediaType === "image"
                   ? "Image Upload (JPG, PNG, WebP — Max 5MB) or Direct URL"
                   : mediaType === "youtube"
-                  ? "YouTube URL (e.g. https://www.youtube.com/watch?v=...)"
+                  ? "YouTube Video URL (e.g. https://www.youtube.com/watch?v=...)"
+                  : mediaType === "gdrive"
+                  ? "Google Drive Video File Link (Anyone with the link)"
                   : "Audio / Link URL"}
               </label>
 
@@ -495,18 +619,47 @@ export default function PortfolioManager({
                   )}
                 </div>
               ) : (
-                <input
-                  type="url"
-                  value={mediaUrl}
-                  onChange={(e) => setMediaUrl(e.target.value)}
-                  placeholder={
-                    mediaType === "youtube"
-                      ? "https://www.youtube.com/watch?v=..."
-                      : "https://soundcloud.com/..."
-                  }
-                  required
-                  className="w-full px-3 py-2 rounded-xl bg-white border border-gray-300 text-xs text-gray-900 placeholder-gray-400 focus:border-purple-600 focus:outline-none"
-                />
+                <div className="space-y-2.5">
+                  <input
+                    type="url"
+                    value={mediaUrl}
+                    onChange={(e) => setMediaUrl(e.target.value)}
+                    placeholder={
+                      mediaType === "youtube"
+                        ? "https://www.youtube.com/watch?v=..."
+                        : mediaType === "gdrive"
+                        ? "https://drive.google.com/file/d/.../view"
+                        : "https://soundcloud.com/..."
+                    }
+                    required
+                    className="w-full px-3 py-2 rounded-xl bg-white border border-gray-300 text-xs text-gray-900 placeholder-gray-400 focus:border-purple-600 focus:outline-none"
+                  />
+
+                  {mediaType === "gdrive" && (
+                    <div className="p-3 rounded-xl bg-purple-50/70 border border-purple-200 text-[11px] text-purple-950 space-y-1">
+                      <p className="font-bold text-purple-900">
+                        Google Drive Public Sharing Required
+                      </p>
+                      <p className="text-purple-800 leading-relaxed">
+                        In Google Drive, right-click your video → <strong>Share</strong> → set{" "}
+                        <strong>General access</strong> to{" "}
+                        <strong>&ldquo;Anyone with the link&rdquo; (Viewer)</strong>. Private files will not play for visitors, and folder links are not supported.
+                      </p>
+                    </div>
+                  )}
+
+                  {mediaType === "gdrive" &&
+                    mediaUrl.trim() &&
+                    parseGoogleDriveVideoUrl(mediaUrl).isValid && (
+                      <div className="rounded-xl overflow-hidden border border-gray-200 bg-black aspect-video max-w-sm">
+                        <GoogleDriveVideoEmbed
+                          mediaUrl={mediaUrl}
+                          title={title || "Google Drive preview"}
+                          compact
+                        />
+                      </div>
+                    )}
+                </div>
               )}
             </div>
 
@@ -540,116 +693,237 @@ export default function PortfolioManager({
           <span className="text-3xl block mb-2">📸</span>
           <p className="text-xs font-bold text-gray-700">No portfolio items added yet.</p>
           <p className="text-[11px] text-gray-500 mt-1 max-w-sm mx-auto">
-            Adding 2-3 stage photos and a live YouTube clip drastically increases client bookings.
+            Adding 2-3 stage photos and YouTube or Google Drive performance clips drastically increases client bookings.
           </p>
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {items.map((item, index) => (
-            <div
-              key={item.id}
-              className="bg-white border border-gray-200 rounded-2xl overflow-hidden shadow-xs hover:border-purple-300 transition-all flex flex-col justify-between group"
-            >
-              {/* Media Preview */}
-              <div className="aspect-video bg-gray-100 relative overflow-hidden">
-                {item.media_type === "image" ? (
-                  <SafeOptimizedImage
-                    key={item.media_url}
-                    src={item.media_url}
-                    alt={item.title}
-                    fill
-                    sizes="(max-width: 640px) 100vw, 33vw"
-                    className="object-cover group-hover:scale-105 transition-transform duration-300"
-                  />
-                ) : item.media_type === "youtube" ? (
-                  <iframe
-                    src={item.media_url}
-                    title={item.title}
-                    className="w-full h-full border-0"
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                    allowFullScreen
-                  />
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center text-gray-400 text-xs p-4 text-center">
-                    <span>🎵 Audio / External Link</span>
-                  </div>
-                )}
-                <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md text-[10px] font-bold bg-white/90 text-gray-700 uppercase tracking-wider backdrop-blur-sm border border-gray-200/60 shadow-2xs">
-                  {item.media_type}
-                </span>
-              </div>
+          {items.map((item, index) => {
+            const safeYoutubeSrc =
+              item.media_type === "youtube"
+                ? getSafeYouTubeEmbedSrc(item.media_url)
+                : null;
+            const driveUrls =
+              item.media_type === "gdrive"
+                ? getSafeGoogleDriveUrls(item.media_url)
+                : null;
+            const isEditingThis = editingItemId === item.id;
 
-              {/* Details & Controls */}
-              <div className="p-4 flex-1 flex flex-col justify-between">
-                <div>
-                  <h4 className="text-xs font-bold text-gray-900 mb-0.5 truncate">{item.title}</h4>
-                  {item.description && (
-                    <p className="text-[11px] text-gray-500 line-clamp-2">{item.description}</p>
+            return (
+              <div
+                key={item.id}
+                className="bg-white border border-gray-200 rounded-2xl overflow-hidden shadow-xs hover:border-purple-300 transition-all flex flex-col justify-between group"
+              >
+                {/* Media Preview */}
+                <div className="aspect-video bg-gray-100 relative overflow-hidden">
+                  {item.media_type === "image" ? (
+                    <SafeOptimizedImage
+                      key={item.media_url}
+                      src={item.media_url}
+                      alt={item.title}
+                      fill
+                      sizes="(max-width: 640px) 100vw, 33vw"
+                      className="object-cover group-hover:scale-105 transition-transform duration-300"
+                    />
+                  ) : item.media_type === "youtube" ? (
+                    safeYoutubeSrc ? (
+                      <iframe
+                        src={safeYoutubeSrc}
+                        title={item.title}
+                        loading="lazy"
+                        className="w-full h-full border-0"
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                        allowFullScreen
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-gray-400 text-xs p-4 text-center">
+                        Invalid YouTube URL
+                      </div>
+                    )
+                  ) : item.media_type === "gdrive" ? (
+                    <GoogleDriveVideoEmbed
+                      mediaUrl={item.media_url}
+                      title={item.title}
+                      compact
+                    />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center text-gray-400 text-xs p-4 text-center">
+                      <span>🎵 Audio / External Link</span>
+                    </div>
                   )}
+                  <span className="absolute top-2 left-2 z-20 px-2 py-0.5 rounded-md text-[10px] font-bold bg-white/90 text-gray-700 uppercase tracking-wider backdrop-blur-sm border border-gray-200/60 shadow-2xs">
+                    {item.media_type === "gdrive" ? "Google Drive" : item.media_type}
+                  </span>
                 </div>
 
-                <div className="flex items-center justify-between border-t border-gray-100 pt-3 mt-3">
-                  {/* Reordering */}
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      disabled={index === 0 || isPending}
-                      onClick={() => handleMove(index, "up")}
-                      className="p-1 rounded hover:bg-gray-100 text-gray-400 hover:text-gray-700 disabled:opacity-20 text-xs"
-                      title="Move Up"
-                      aria-label={`Move ${item.title} up`}
+                {/* Details / Edit Form & Controls */}
+                <div className="p-4 flex-1 flex flex-col justify-between">
+                  {isEditingThis ? (
+                    <form
+                      onSubmit={(e) => handleUpdateItem(e, item)}
+                      className="space-y-2.5"
                     >
-                      ▲
-                    </button>
-                    <button
-                      type="button"
-                      disabled={index === items.length - 1 || isPending}
-                      onClick={() => handleMove(index, "down")}
-                      className="p-1 rounded hover:bg-gray-100 text-gray-400 hover:text-gray-700 disabled:opacity-20 text-xs"
-                      title="Move Down"
-                      aria-label={`Move ${item.title} down`}
-                    >
-                      ▼
-                    </button>
-                  </div>
-
-                  {/* Delete with accessible inline confirmation */}
-                  {!disabled && (
-                    confirmDeleteId === item.id ? (
-                      <div className="flex items-center gap-2">
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-700 mb-0.5">
+                          Title <span className="text-rose-500">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          value={editTitle}
+                          onChange={(e) => setEditTitle(e.target.value)}
+                          required
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-gray-300 text-xs text-gray-900 focus:border-purple-600 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-700 mb-0.5">
+                          Description
+                        </label>
+                        <input
+                          type="text"
+                          value={editDescription}
+                          onChange={(e) => setEditDescription(e.target.value)}
+                          placeholder="Optional description"
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-gray-300 text-xs text-gray-900 focus:border-purple-600 focus:outline-none"
+                        />
+                      </div>
+                      {item.media_type !== "image" && (
+                        <div>
+                          <label className="block text-[11px] font-bold text-gray-700 mb-0.5">
+                            Media URL
+                          </label>
+                          <input
+                            type="url"
+                            value={editMediaUrl}
+                            onChange={(e) => setEditMediaUrl(e.target.value)}
+                            required
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-gray-300 text-xs text-gray-900 focus:border-purple-600 focus:outline-none"
+                          />
+                          {item.media_type === "gdrive" && (
+                            <p className="text-[10px] text-purple-700 mt-1">
+                              Ensure Drive file sharing is &ldquo;Anyone with the link&rdquo; (Viewer).
+                            </p>
+                          )}
+                        </div>
+                      )}
+                      <div className="flex items-center justify-end gap-2 pt-1">
                         <button
                           type="button"
-                          disabled={isPending}
-                          onClick={() => handleDeleteItem(item.id)}
-                          aria-label={`Confirm delete ${item.title}`}
-                          className="text-[11px] px-2 py-0.5 rounded bg-rose-600 text-white font-bold hover:bg-rose-700 disabled:opacity-40"
-                        >
-                          Confirm
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteId(null)}
-                          className="text-[11px] text-gray-500 hover:text-gray-800 font-semibold"
+                          onClick={resetEditState}
+                          className="px-2.5 py-1 rounded-lg border border-gray-300 text-[11px] font-semibold text-gray-700 hover:bg-gray-50"
                         >
                           Cancel
                         </button>
+                        <button
+                          type="submit"
+                          disabled={isPending}
+                          className="px-3 py-1 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-[11px] font-bold disabled:opacity-50"
+                        >
+                          {isPending ? "Saving..." : "Save"}
+                        </button>
                       </div>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={isPending}
-                        onClick={() => setConfirmDeleteId(item.id)}
-                        aria-label={`Delete ${item.title}`}
-                        className="text-xs text-rose-600 hover:text-rose-700 font-semibold disabled:opacity-40"
-                      >
-                        Delete
-                      </button>
-                    )
+                    </form>
+                  ) : (
+                    <>
+                      <div>
+                        <h4 className="text-xs font-bold text-gray-900 mb-0.5 truncate">
+                          {item.title}
+                        </h4>
+                        {item.description && (
+                          <p className="text-[11px] text-gray-500 line-clamp-2">
+                            {item.description}
+                          </p>
+                        )}
+                        {driveUrls && (
+                          <a
+                            href={driveUrls.viewUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-purple-700 hover:underline mt-1"
+                          >
+                            Open in Google Drive ↗
+                          </a>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-between border-t border-gray-100 pt-3 mt-3">
+                        {/* Reordering */}
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={index === 0 || isPending}
+                            onClick={() => handleMove(index, "up")}
+                            className="p-1 rounded hover:bg-gray-100 text-gray-400 hover:text-gray-700 disabled:opacity-20 text-xs"
+                            title="Move Up"
+                            aria-label={`Move ${item.title} up`}
+                          >
+                            ▲
+                          </button>
+                          <button
+                            type="button"
+                            disabled={index === items.length - 1 || isPending}
+                            onClick={() => handleMove(index, "down")}
+                            className="p-1 rounded hover:bg-gray-100 text-gray-400 hover:text-gray-700 disabled:opacity-20 text-xs"
+                            title="Move Down"
+                            aria-label={`Move ${item.title} down`}
+                          >
+                            ▼
+                          </button>
+                        </div>
+
+                        {/* Edit & Delete with accessible inline confirmation */}
+                        {!disabled && (
+                          <div className="flex items-center gap-3">
+                            {confirmDeleteId !== item.id && (
+                              <button
+                                type="button"
+                                disabled={isPending}
+                                onClick={() => startEditingItem(item)}
+                                aria-label={`Edit ${item.title}`}
+                                className="text-xs text-purple-700 hover:text-purple-900 font-semibold disabled:opacity-40"
+                              >
+                                Edit
+                              </button>
+                            )}
+                            {confirmDeleteId === item.id ? (
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  disabled={isPending}
+                                  onClick={() => handleDeleteItem(item.id)}
+                                  aria-label={`Confirm delete ${item.title}`}
+                                  className="text-[11px] px-2 py-0.5 rounded bg-rose-600 text-white font-bold hover:bg-rose-700 disabled:opacity-40"
+                                >
+                                  Confirm
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(null)}
+                                  className="text-[11px] text-gray-500 hover:text-gray-800 font-semibold"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={isPending}
+                                onClick={() => setConfirmDeleteId(item.id)}
+                                aria-label={`Delete ${item.title}`}
+                                className="text-xs text-rose-600 hover:text-rose-700 font-semibold disabled:opacity-40"
+                              >
+                                Delete
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </>
                   )}
                 </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </section>

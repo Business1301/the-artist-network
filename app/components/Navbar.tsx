@@ -22,6 +22,7 @@ interface NavbarProps {
 const primaryNavLinks = [
   { label: "Home", href: "/" },
   { label: "Discover Artists", href: "/artists" },
+  { label: "Local Events", href: "/local-events" },
   { label: "Categories", href: "/categories" },
   { label: "Opportunities", href: "/opportunities" },
 ];

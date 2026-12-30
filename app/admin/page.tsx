@@ -64,6 +64,12 @@ export default async function AdminOverviewPage() {
             )}
           </Link>
           <Link
+            href="/admin/events"
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white hover:bg-gray-50 text-gray-800 border border-gray-200 font-semibold text-xs transition-colors shadow-2xs"
+          >
+            <span>🎭 Local Events Moderation</span>
+          </Link>
+          <Link
             href="/admin/applications?status=published&verified=false"
             className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 font-semibold text-xs transition-colors shadow-2xs"
           >
