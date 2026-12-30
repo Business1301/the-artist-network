@@ -99,12 +99,37 @@ const sampleOpportunities = [
   },
 ];
 
-const opportunityTypes = [
-  "All Opportunities",
-  "Auditions",
-  "Commissions",
-  "Residencies",
-  "Competitions",
+type OpportunityNavOption =
+  | {
+      label: string;
+      kind: "filter";
+      filterValue: string;
+    }
+  | {
+      label: string;
+      kind: "link";
+      href: "/opportunities/business-gigs" | "/opportunities/businesses";
+      tabKey: "business-gigs" | "businesses";
+    };
+
+const opportunityNavOptions: OpportunityNavOption[] = [
+  { label: "All Opportunities", kind: "filter", filterValue: "All Opportunities" },
+  { label: "Auditions", kind: "filter", filterValue: "Auditions" },
+  {
+    label: "Business Gigs",
+    kind: "link",
+    href: "/opportunities/business-gigs",
+    tabKey: "business-gigs",
+  },
+  { label: "Commissions", kind: "filter", filterValue: "Commissions" },
+  { label: "Residencies", kind: "filter", filterValue: "Residencies" },
+  { label: "Competitions", kind: "filter", filterValue: "Competitions" },
+  {
+    label: "Business Directory",
+    kind: "link",
+    href: "/opportunities/businesses",
+    tabKey: "businesses",
+  },
 ];
 
 interface OpportunitiesClientProps {
@@ -137,6 +162,13 @@ export default function OpportunitiesClient({
     (item) => selectedType === "All Opportunities" || item.type === selectedType
   );
 
+  const pillBaseClass =
+    "inline-flex items-center justify-center shrink-0 whitespace-nowrap h-10 px-4 rounded-full text-xs sm:text-sm font-semibold border transition-all cursor-pointer";
+  const pillActiveClass =
+    "bg-purple-600 text-white border-purple-600 shadow-md shadow-purple-200";
+  const pillInactiveClass =
+    "bg-white text-gray-700 border-gray-200 hover:bg-gray-100 hover:text-gray-900";
+
   return (
     <main className="min-h-screen bg-gray-50 pt-24 pb-20">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -153,72 +185,49 @@ export default function OpportunitiesClient({
           </p>
         </div>
 
-        {/* Primary Section Switcher: Curated vs Private Business Gigs */}
-        <div className="flex flex-wrap items-center justify-center gap-3 mb-10">
-          <button
-            type="button"
-            onClick={() => setSectionTab("curated")}
-            className={`px-5 py-2.5 rounded-2xl text-xs sm:text-sm font-bold border transition-all cursor-pointer ${
-              sectionTab === "curated"
-                ? "bg-gray-900 text-white border-gray-900 shadow-sm"
-                : "bg-white text-gray-700 border-gray-200 hover:bg-gray-100"
-            }`}
-          >
-            Auditions &amp; Commissions (Preview)
-          </button>
-          <button
-            type="button"
-            onClick={() => setSectionTab("business-gigs")}
-            className={`px-5 py-2.5 rounded-2xl text-xs sm:text-sm font-bold border transition-all cursor-pointer flex items-center gap-2 ${
-              sectionTab === "business-gigs"
-                ? "bg-purple-600 text-white border-purple-600 shadow-md shadow-purple-200"
-                : "bg-white text-purple-700 border-purple-200 hover:bg-purple-50"
-            }`}
-          >
-            <span>🔒 Business Gigs</span>
-            <span
-              className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full ${
-                sectionTab === "business-gigs"
-                  ? "bg-white/20 text-white"
-                  : "bg-purple-100 text-purple-800"
-              }`}
-            >
-              Verified Artists
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setSectionTab("businesses")}
-            className={`px-5 py-2.5 rounded-2xl text-xs sm:text-sm font-bold border transition-all cursor-pointer flex items-center gap-2 ${
-              sectionTab === "businesses"
-                ? "bg-indigo-600 text-white border-indigo-600 shadow-md shadow-indigo-200"
-                : "bg-white text-indigo-700 border-indigo-200 hover:bg-indigo-50"
-            }`}
-          >
-            <span>🏢 Business Directory</span>
-            <span
-              className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full ${
-                sectionTab === "businesses"
-                  ? "bg-white/20 text-white"
-                  : "bg-indigo-100 text-indigo-800"
-              }`}
-            >
-              Verified Artists
-            </span>
-          </button>
-          <Link
-            href="/opportunities/business-gigs"
-            className="text-xs font-semibold text-purple-600 hover:text-purple-800 underline underline-offset-2 px-2 py-1"
-          >
-            Open Full Business Gigs Page →
-          </Link>
-          <Link
-            href="/opportunities/businesses"
-            className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 underline underline-offset-2 px-2 py-1"
-          >
-            Full Business Directory →
-          </Link>
-        </div>
+        {/* Unified 7-Option Pill Navigation Row */}
+        <nav
+          aria-label="Opportunities navigation"
+          className="mb-6 -mx-4 px-4 sm:mx-0 sm:px-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+          <div className="flex items-center justify-start lg:justify-center flex-nowrap gap-2 min-w-max lg:min-w-0 py-2">
+            {opportunityNavOptions.map((option) => {
+              if (option.kind === "link") {
+                const isActive = sectionTab === option.tabKey;
+                return (
+                  <Link
+                    key={option.label}
+                    href={option.href}
+                    className={`${pillBaseClass} ${
+                      isActive ? pillActiveClass : pillInactiveClass
+                    }`}
+                  >
+                    {option.label}
+                  </Link>
+                );
+              }
+
+              const isActive =
+                sectionTab === "curated" && selectedType === option.filterValue;
+              return (
+                <button
+                  key={option.label}
+                  type="button"
+                  onClick={() => {
+                    setSectionTab("curated");
+                    setSelectedType(option.filterValue);
+                  }}
+                  aria-pressed={isActive}
+                  className={`${pillBaseClass} ${
+                    isActive ? pillActiveClass : pillInactiveClass
+                  }`}
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
+        </nav>
 
         {sectionTab === "business-gigs" ? (
           <ArtistBusinessGigsBoard
@@ -244,25 +253,8 @@ export default function OpportunitiesClient({
             <div className="flex justify-center mb-8">
               <div className="inline-flex items-center gap-2 bg-purple-50 border border-purple-200 text-purple-800 text-xs font-semibold px-4 py-2 rounded-full">
                 <span className="w-2 h-2 rounded-full bg-purple-600 animate-pulse" aria-hidden="true" />
-                Curated Auditions Preview — Switch to Business Gigs above for live venue postings
+                Curated Auditions Preview — Select Business Gigs above for live venue postings
               </div>
-            </div>
-
-            {/* Filter Tabs */}
-            <div className="flex flex-wrap items-center justify-center gap-2 mb-10">
-              {opportunityTypes.map((type) => (
-                <button
-                  key={type}
-                  onClick={() => setSelectedType(type)}
-                  className={`px-4 py-2 rounded-full text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
-                    selectedType === type
-                      ? "bg-purple-600 text-white shadow-md shadow-purple-200"
-                      : "bg-white text-gray-700 border border-gray-200 hover:bg-gray-100"
-                  }`}
-                >
-                  {type}
-                </button>
-              ))}
             </div>
 
             {/* Opportunities Listing Grid */}
@@ -319,13 +311,12 @@ export default function OpportunitiesClient({
                   </div>
 
                   <div className="flex items-center gap-3 mt-auto">
-                    <button
-                      type="button"
-                      onClick={() => setSectionTab("business-gigs")}
-                      className="flex-1 py-2.5 px-4 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-semibold text-xs shadow-sm transition-colors text-center cursor-pointer"
+                    <Link
+                      href="/opportunities/business-gigs"
+                      className="flex-1 py-2.5 px-4 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-semibold text-xs shadow-sm transition-colors text-center"
                     >
                       Explore Live Business Gigs →
-                    </button>
+                    </Link>
                   </div>
                 </article>
               ))}
