@@ -24,6 +24,7 @@ interface ArtistBusinessDirectoryBoardProps {
   initialEligibility?: ArtistEligibilityState | null;
   initialLoadError?: string | null;
   loginRedirectPath?: string;
+  onBrowseGigs?: () => void;
 }
 
 export default function ArtistBusinessDirectoryBoard({
@@ -33,6 +34,7 @@ export default function ArtistBusinessDirectoryBoard({
   initialEligibility = null,
   initialLoadError = null,
   loginRedirectPath = "/opportunities/businesses",
+  onBrowseGigs,
 }: ArtistBusinessDirectoryBoardProps) {
   const [businesses, setBusinesses] =
     useState<ActiveBusinessForArtist[]>(initialBusinesses);
@@ -175,12 +177,22 @@ export default function ArtistBusinessDirectoryBoard({
             Showing active Businesses that opted in to Artist discovery — including venues without active gig postings. Suspended accounts never appear. Personal contacts remain private.
           </span>
         </div>
-        <Link
-          href="/opportunities/business-gigs"
-          className="shrink-0 px-4 py-2 rounded-xl bg-white border border-purple-200 text-purple-700 hover:bg-purple-100 font-bold text-xs transition-colors"
-        >
-          Browse Open Gigs →
-        </Link>
+        {onBrowseGigs ? (
+          <button
+            type="button"
+            onClick={onBrowseGigs}
+            className="shrink-0 px-4 py-2 rounded-xl bg-white border border-purple-200 text-purple-700 hover:bg-purple-100 font-bold text-xs transition-colors cursor-pointer"
+          >
+            Browse Open Gigs →
+          </button>
+        ) : (
+          <Link
+            href="/opportunities/business-gigs"
+            className="shrink-0 px-4 py-2 rounded-xl bg-white border border-purple-200 text-purple-700 hover:bg-purple-100 font-bold text-xs transition-colors"
+          >
+            Browse Open Gigs →
+          </Link>
+        )}
       </div>
 
       {/* Filter Bar */}
@@ -274,9 +286,19 @@ export default function ArtistBusinessDirectoryBoard({
           </p>
           <p className="text-xs text-gray-500 max-w-md mx-auto">
             Businesses appear here once active and opted in to Artist discovery. You can also check active{" "}
-            <Link href="/opportunities/business-gigs" className="text-purple-600 font-semibold underline">
-              Business Gigs
-            </Link>
+            {onBrowseGigs ? (
+              <button
+                type="button"
+                onClick={onBrowseGigs}
+                className="text-purple-600 font-semibold underline cursor-pointer"
+              >
+                Business Gigs
+              </button>
+            ) : (
+              <Link href="/opportunities/business-gigs" className="text-purple-600 font-semibold underline">
+                Business Gigs
+              </Link>
+            )}
             .
           </p>
         </div>

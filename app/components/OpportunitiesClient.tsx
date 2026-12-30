@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import type {
   ActiveBusinessForArtist,
   ArtistEligibilityState,
@@ -9,7 +10,13 @@ import type {
   ArtistVisibleGig,
 } from "@/lib/gigs/types";
 import ArtistBusinessGigsBoard from "./gigs/ArtistBusinessGigsBoard";
+import BusinessGigCard from "./gigs/BusinessGigCard";
 import ArtistBusinessDirectoryBoard from "./business/ArtistBusinessDirectoryBoard";
+import VerifiedArtistOpportunityGate from "./artist/VerifiedArtistOpportunityGate";
+
+const GigApplicationModal = dynamic(() => import("./gigs/GigApplicationModal"), {
+  ssr: false,
+});
 
 // ⚠️ SAMPLE DEMONSTRATION DATA ONLY per PROJECT_PLAN.md §5.7 & §13
 const sampleOpportunities = [
@@ -99,38 +106,32 @@ const sampleOpportunities = [
   },
 ];
 
-type OpportunityNavOption =
-  | {
-      label: string;
-      kind: "filter";
-      filterValue: string;
-    }
-  | {
-      label: string;
-      kind: "link";
-      href: "/opportunities/business-gigs" | "/opportunities/businesses";
-      tabKey: "business-gigs" | "businesses";
-    };
+type OpportunityTab =
+  | "All Opportunities"
+  | "Auditions"
+  | "Business Gigs"
+  | "Commissions"
+  | "Residencies"
+  | "Competitions"
+  | "Business Directory";
 
-const opportunityNavOptions: OpportunityNavOption[] = [
-  { label: "All Opportunities", kind: "filter", filterValue: "All Opportunities" },
-  { label: "Auditions", kind: "filter", filterValue: "Auditions" },
-  {
-    label: "Business Gigs",
-    kind: "link",
-    href: "/opportunities/business-gigs",
-    tabKey: "business-gigs",
-  },
-  { label: "Commissions", kind: "filter", filterValue: "Commissions" },
-  { label: "Residencies", kind: "filter", filterValue: "Residencies" },
-  { label: "Competitions", kind: "filter", filterValue: "Competitions" },
-  {
-    label: "Business Directory",
-    kind: "link",
-    href: "/opportunities/businesses",
-    tabKey: "businesses",
-  },
+const OPPORTUNITY_TABS: readonly OpportunityTab[] = [
+  "All Opportunities",
+  "Auditions",
+  "Business Gigs",
+  "Commissions",
+  "Residencies",
+  "Competitions",
+  "Business Directory",
 ];
+
+function mapInitialTabToOption(
+  initialTab: "curated" | "business-gigs" | "businesses"
+): OpportunityTab {
+  if (initialTab === "business-gigs") return "Business Gigs";
+  if (initialTab === "businesses") return "Business Directory";
+  return "All Opportunities";
+}
 
 interface OpportunitiesClientProps {
   initialTab?: "curated" | "business-gigs" | "businesses";
@@ -153,14 +154,54 @@ export default function OpportunitiesClient({
   initialBusinesses = [],
   initialBusinessesError = null,
 }: OpportunitiesClientProps) {
-  const [sectionTab, setSectionTab] = useState<
-    "curated" | "business-gigs" | "businesses"
-  >(initialTab);
-  const [selectedType, setSelectedType] = useState("All Opportunities");
+  const [activeTab, setActiveTab] = useState<OpportunityTab>(() =>
+    mapInitialTabToOption(initialTab)
+  );
+  const [prevInitialTab, setPrevInitialTab] = useState(initialTab);
+  if (initialTab !== prevInitialTab) {
+    setPrevInitialTab(initialTab);
+    setActiveTab(mapInitialTabToOption(initialTab));
+  }
+
+  const [businessGigs, setBusinessGigs] =
+    useState<ArtistVisibleGig[]>(initialBusinessGigs);
+  const [prevInitialGigs, setPrevInitialGigs] =
+    useState<ArtistVisibleGig[]>(initialBusinessGigs);
+  if (initialBusinessGigs !== prevInitialGigs) {
+    setPrevInitialGigs(initialBusinessGigs);
+    setBusinessGigs(initialBusinessGigs);
+  }
+  const [applyingGig, setApplyingGig] = useState<ArtistVisibleGig | null>(null);
+  const [allViewNotice, setAllViewNotice] = useState<string | null>(null);
+
+  const isCuratedView =
+    activeTab !== "Business Gigs" && activeTab !== "Business Directory";
 
   const filteredList = sampleOpportunities.filter(
-    (item) => selectedType === "All Opportunities" || item.type === selectedType
+    (item) => activeTab === "All Opportunities" || item.type === activeTab
   );
+
+  const handleGigApplicationCreated = (
+    gigId: string,
+    applicationId: string,
+    message?: string
+  ) => {
+    setApplyingGig(null);
+    if (message) {
+      setAllViewNotice(message);
+    }
+    setBusinessGigs((prev) =>
+      prev.map((g) =>
+        g.id === gigId
+          ? {
+              ...g,
+              my_application_id: applicationId,
+              my_application_status: "submitted",
+            }
+          : g
+      )
+    );
+  };
 
   const pillBaseClass =
     "inline-flex items-center justify-center shrink-0 whitespace-nowrap h-10 px-4 rounded-full text-xs sm:text-sm font-semibold border transition-all cursor-pointer";
@@ -188,57 +229,41 @@ export default function OpportunitiesClient({
         {/* Unified 7-Option Pill Navigation Row */}
         <nav
           aria-label="Opportunities navigation"
-          className="mb-6 -mx-4 px-4 sm:mx-0 sm:px-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="mb-8 -mx-4 px-4 sm:mx-0 sm:px-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           <div className="flex items-center justify-start lg:justify-center flex-nowrap gap-2 min-w-max lg:min-w-0 py-2">
-            {opportunityNavOptions.map((option) => {
-              if (option.kind === "link") {
-                const isActive = sectionTab === option.tabKey;
-                return (
-                  <Link
-                    key={option.label}
-                    href={option.href}
-                    className={`${pillBaseClass} ${
-                      isActive ? pillActiveClass : pillInactiveClass
-                    }`}
-                  >
-                    {option.label}
-                  </Link>
-                );
-              }
-
-              const isActive =
-                sectionTab === "curated" && selectedType === option.filterValue;
+            {OPPORTUNITY_TABS.map((tab) => {
+              const isActive = activeTab === tab;
               return (
                 <button
-                  key={option.label}
+                  key={tab}
                   type="button"
-                  onClick={() => {
-                    setSectionTab("curated");
-                    setSelectedType(option.filterValue);
-                  }}
+                  onClick={() => setActiveTab(tab)}
                   aria-pressed={isActive}
                   className={`${pillBaseClass} ${
                     isActive ? pillActiveClass : pillInactiveClass
                   }`}
                 >
-                  {option.label}
+                  {tab}
                 </button>
               );
             })}
           </div>
         </nav>
 
-        {sectionTab === "business-gigs" ? (
+        {activeTab === "Business Gigs" ? (
           <ArtistBusinessGigsBoard
             viewerState={viewerState}
             viewerRoleLabel={viewerRoleLabel}
-            initialGigs={initialBusinessGigs}
+            initialGigs={businessGigs}
             initialEligibility={initialEligibility}
             initialLoadError={initialGigsError}
             loginRedirectPath="/opportunities?tab=business-gigs"
+            onGigApplicationCreated={(gigId, applicationId) =>
+              handleGigApplicationCreated(gigId, applicationId)
+            }
           />
-        ) : sectionTab === "businesses" ? (
+        ) : activeTab === "Business Directory" ? (
           <ArtistBusinessDirectoryBoard
             viewerState={viewerState}
             viewerRoleLabel={viewerRoleLabel}
@@ -246,98 +271,240 @@ export default function OpportunitiesClient({
             initialEligibility={initialEligibility}
             initialLoadError={initialBusinessesError}
             loginRedirectPath="/opportunities?tab=businesses"
+            onBrowseGigs={() => setActiveTab("Business Gigs")}
           />
         ) : (
-          <>
-            {/* Feature stage notice */}
-            <div className="flex justify-center mb-8">
-              <div className="inline-flex items-center gap-2 bg-purple-50 border border-purple-200 text-purple-800 text-xs font-semibold px-4 py-2 rounded-full">
-                <span className="w-2 h-2 rounded-full bg-purple-600 animate-pulse" aria-hidden="true" />
-                Curated Auditions Preview — Select Business Gigs above for live venue postings
-              </div>
-            </div>
-
-            {/* Opportunities Listing Grid */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-16">
-              {filteredList.map((opp) => (
-                <article
-                  key={opp.id}
-                  className="bg-white rounded-2xl border border-gray-200/90 p-6 sm:p-7 shadow-sm hover:shadow-lg hover:border-purple-200 transition-all flex flex-col"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                    <span className={`text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded-md border ${opp.badgeColor}`}>
-                      {opp.type}
-                    </span>
-                    <div className="flex items-center gap-1.5 text-xs text-gray-500">
-                      <svg className="w-3.5 h-3.5 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                      </svg>
-                      Deadline: <strong className="text-gray-700">{opp.deadline}</strong>
+          <div className="space-y-12">
+            {/* Available Business Gigs alongside curated categories in All Opportunities */}
+            {activeTab === "All Opportunities" && (
+              <section aria-labelledby="all-live-business-gigs-heading" className="space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2
+                        id="all-live-business-gigs-heading"
+                        className="text-xl sm:text-2xl font-extrabold text-gray-900"
+                      >
+                        Live Business Gigs
+                      </h2>
+                      <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-purple-100 text-purple-800 border border-purple-200">
+                        Verified Artists
+                      </span>
                     </div>
-                  </div>
-
-                  <h2 className="text-lg sm:text-xl font-bold text-gray-900 leading-snug mb-2">
-                    {opp.title}
-                  </h2>
-
-                  <div className="text-xs text-gray-500 mb-4 space-y-1">
-                    <p>
-                      Organized by: <strong className="text-gray-800">{opp.organizer}</strong>
-                    </p>
-                    <p className="flex items-center gap-1.5 text-purple-600 font-medium">
-                      <span>Target: {opp.category}</span>
-                      <span>•</span>
-                      <span>{opp.location}</span>
+                    <p className="text-xs sm:text-sm text-gray-600 mt-1">
+                      Live venue and hospitality performance gigs open for verified Artists.
                     </p>
                   </div>
 
-                  <p className="text-xs sm:text-sm text-gray-600 leading-relaxed mb-4 flex-1">
-                    {opp.description}
-                  </p>
-
-                  <div className="bg-gray-50 rounded-xl p-3.5 border border-gray-100 mb-5 space-y-2 text-xs">
-                    <div className="flex items-start justify-between gap-2">
-                      <span className="text-gray-500 font-medium">Compensation:</span>
-                      <span className="font-bold text-emerald-700 text-right">{opp.compensation}</span>
-                    </div>
-                    <div className="flex items-start justify-between gap-2 border-t border-gray-100 pt-1.5">
-                      <span className="text-gray-500 font-medium">Dates:</span>
-                      <span className="font-semibold text-gray-800 text-right">{opp.dates}</span>
-                    </div>
-                    <div className="flex items-start justify-between gap-2 border-t border-gray-100 pt-1.5">
-                      <span className="text-gray-500 font-medium">Eligibility:</span>
-                      <span className="text-gray-700 text-right max-w-xs">{opp.eligibility}</span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-3 mt-auto">
-                    <Link
-                      href="/opportunities/business-gigs"
-                      className="flex-1 py-2.5 px-4 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-semibold text-xs shadow-sm transition-colors text-center"
+                  {viewerState === "verified_artist" && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("Business Gigs")}
+                      className="text-xs sm:text-sm font-bold text-purple-700 hover:text-purple-900 cursor-pointer"
                     >
-                      Explore Live Business Gigs →
-                    </Link>
-                  </div>
-                </article>
-              ))}
-            </div>
+                      Search &amp; Filter All Gigs →
+                    </button>
+                  )}
+                </div>
 
-            {/* Organizer Callout Box */}
-            <div className="bg-gradient-to-r from-purple-900 via-indigo-900 to-purple-950 rounded-2xl p-8 sm:p-10 text-white text-center">
-              <h3 className="text-xl sm:text-2xl font-bold mb-2">
-                Are you a restaurant, lounge, hotel or event venue?
-              </h3>
-              <p className="text-purple-200 text-sm max-w-xl mx-auto mb-6">
-                Post live paid gigs directly from your Business Dashboard so verified Artists across India can apply with their portfolios and stage rates.
-              </p>
-              <Link
-                href="/dashboard/restaurant"
-                className="inline-block px-6 py-3 bg-white text-purple-900 font-bold text-xs sm:text-sm rounded-full shadow-md hover:bg-purple-50 transition-colors"
-              >
-                Post a Business Gig →
-              </Link>
-            </div>
-          </>
+                {allViewNotice && (
+                  <div className="p-3.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold shadow-sm flex items-center justify-between gap-3">
+                    <span>✓ {allViewNotice}</span>
+                    <button
+                      type="button"
+                      onClick={() => setAllViewNotice(null)}
+                      className="text-white/80 hover:text-white cursor-pointer"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                )}
+
+                {viewerState !== "verified_artist" ? (
+                  <VerifiedArtistOpportunityGate
+                    viewerState={viewerState}
+                    viewerRoleLabel={viewerRoleLabel}
+                    eligibility={initialEligibility}
+                    loginRedirectPath="/opportunities?tab=business-gigs"
+                    featureLabel="live business gigs"
+                    compact
+                  />
+                ) : initialGigsError ? (
+                  <div className="bg-white rounded-2xl border border-amber-200 p-6 text-xs text-amber-800">
+                    {initialGigsError}
+                  </div>
+                ) : businessGigs.length === 0 ? (
+                  <div className="bg-white rounded-2xl border border-gray-200 p-8 text-center space-y-2 shadow-xs">
+                    <div className="text-2xl">🎶</div>
+                    <h3 className="text-sm sm:text-base font-bold text-gray-900">
+                      No live business gigs are available right now
+                    </h3>
+                    <p className="text-xs text-gray-500 max-w-md mx-auto">
+                      Check back shortly as hospitality venues publish new live gig openings.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    {businessGigs.map((gig) => (
+                      <BusinessGigCard
+                        key={gig.id}
+                        gig={gig}
+                        onApply={(selectedGig) => setApplyingGig(selectedGig)}
+                      />
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
+
+            {/* Curated Opportunities Section */}
+            <section aria-labelledby="curated-opportunities-heading">
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+                <div>
+                  <h2
+                    id="curated-opportunities-heading"
+                    className="text-xl sm:text-2xl font-extrabold text-gray-900"
+                  >
+                    {activeTab === "All Opportunities"
+                      ? "Curated Opportunity Categories (Sample Preview)"
+                      : `${activeTab} (Sample Preview)`}
+                  </h2>
+                  <p className="text-xs sm:text-sm text-gray-600 mt-1">
+                    {isCuratedView && activeTab === "All Opportunities"
+                      ? "Sample auditions, commissions, residencies, and competitions alongside live Business Gigs above."
+                      : `Showing sample demonstration ${activeTab.toLowerCase()} listings on The Artist Network.`}
+                  </p>
+                </div>
+                <span className="inline-flex items-center gap-1.5 bg-purple-50 border border-purple-200 text-purple-800 text-[11px] font-semibold px-3 py-1.5 rounded-full">
+                  <span className="w-1.5 h-1.5 rounded-full bg-purple-600" aria-hidden="true" />
+                  Demo Preview Listings
+                </span>
+              </div>
+
+              {filteredList.length === 0 ? (
+                <div className="bg-white rounded-2xl border border-gray-200 p-10 text-center space-y-2 shadow-xs mb-12">
+                  <h3 className="text-base font-bold text-gray-900">
+                    No {activeTab.toLowerCase()} listings available right now
+                  </h3>
+                  <p className="text-xs text-gray-500 max-w-md mx-auto">
+                    Select another opportunity category above or check Live Business Gigs for venue opportunities.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-12">
+                  {filteredList.map((opp) => (
+                    <article
+                      key={opp.id}
+                      className="bg-white rounded-2xl border border-gray-200/90 p-6 sm:p-7 shadow-sm hover:shadow-lg hover:border-purple-200 transition-all flex flex-col"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                        <span
+                          className={`text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded-md border ${opp.badgeColor}`}
+                        >
+                          {opp.type}
+                        </span>
+                        <div className="flex items-center gap-1.5 text-xs text-gray-500">
+                          <svg
+                            className="w-3.5 h-3.5 text-red-500"
+                            fill="none"
+                            stroke="currentColor"
+                            viewBox="0 0 24 24"
+                            aria-hidden="true"
+                          >
+                            <path
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              strokeWidth={2}
+                              d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
+                            />
+                          </svg>
+                          Deadline: <strong className="text-gray-700">{opp.deadline}</strong>
+                        </div>
+                      </div>
+
+                      <h3 className="text-lg sm:text-xl font-bold text-gray-900 leading-snug mb-2">
+                        {opp.title}
+                      </h3>
+
+                      <div className="text-xs text-gray-500 mb-4 space-y-1">
+                        <p>
+                          Organized by:{" "}
+                          <strong className="text-gray-800">{opp.organizer}</strong>
+                        </p>
+                        <p className="flex items-center gap-1.5 text-purple-600 font-medium">
+                          <span>Target: {opp.category}</span>
+                          <span>•</span>
+                          <span>{opp.location}</span>
+                        </p>
+                      </div>
+
+                      <p className="text-xs sm:text-sm text-gray-600 leading-relaxed mb-4 flex-1">
+                        {opp.description}
+                      </p>
+
+                      <div className="bg-gray-50 rounded-xl p-3.5 border border-gray-100 mb-5 space-y-2 text-xs">
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="text-gray-500 font-medium">Compensation:</span>
+                          <span className="font-bold text-emerald-700 text-right">
+                            {opp.compensation}
+                          </span>
+                        </div>
+                        <div className="flex items-start justify-between gap-2 border-t border-gray-100 pt-1.5">
+                          <span className="text-gray-500 font-medium">Dates:</span>
+                          <span className="font-semibold text-gray-800 text-right">
+                            {opp.dates}
+                          </span>
+                        </div>
+                        <div className="flex items-start justify-between gap-2 border-t border-gray-100 pt-1.5">
+                          <span className="text-gray-500 font-medium">Eligibility:</span>
+                          <span className="text-gray-700 text-right max-w-xs">
+                            {opp.eligibility}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="pt-3 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2 mt-auto">
+                        <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-gray-100 text-gray-700 text-[11px] font-semibold">
+                          Sample Preview · {opp.type}
+                        </span>
+                        <span className="text-[11px] text-gray-500 font-medium">
+                          Demo listing · Applications not open
+                        </span>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+
+              {/* Organizer Callout Box */}
+              <div className="bg-gradient-to-r from-purple-900 via-indigo-900 to-purple-950 rounded-2xl p-8 sm:p-10 text-white text-center">
+                <h3 className="text-xl sm:text-2xl font-bold mb-2">
+                  Are you a restaurant, lounge, hotel or event venue?
+                </h3>
+                <p className="text-purple-200 text-sm max-w-xl mx-auto mb-6">
+                  Post live paid gigs directly from your Business Dashboard so verified Artists across India can apply with their portfolios and stage rates.
+                </p>
+                <Link
+                  href="/dashboard/restaurant"
+                  className="inline-block px-6 py-3 bg-white text-purple-900 font-bold text-xs sm:text-sm rounded-full shadow-md hover:bg-purple-50 transition-colors"
+                >
+                  Post a Business Gig →
+                </Link>
+              </div>
+            </section>
+          </div>
+        )}
+
+        {applyingGig && (
+          <GigApplicationModal
+            key={applyingGig.id}
+            gig={applyingGig}
+            eligibility={initialEligibility}
+            onClose={() => setApplyingGig(null)}
+            onSuccess={(gigId, appId, msg) =>
+              handleGigApplicationCreated(gigId, appId, msg)
+            }
+          />
         )}
       </div>
     </main>
