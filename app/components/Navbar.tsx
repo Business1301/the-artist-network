@@ -19,20 +19,12 @@ interface NavbarProps {
   fallbackMode?: boolean;
 }
 
-const primaryNavLinks = [
+const navLinks = [
   { label: "Home", href: "/" },
   { label: "Discover Artists", href: "/artists" },
   { label: "Local Events", href: "/local-events" },
-  { label: "Categories", href: "/categories" },
   { label: "Opportunities", href: "/opportunities" },
 ];
-
-const secondaryNavLinks = [
-  { label: "For Venues & Clients", href: "/#for-businesses" },
-  { label: "How It Works", href: "/#how-it-works" },
-];
-
-const navLinks = [...primaryNavLinks, ...secondaryNavLinks];
 
 function isNavLinkActive(pathname: string | null, href: string): boolean {
   if (!pathname) return false;
@@ -80,39 +72,24 @@ export default function Navbar({
 }: NavbarProps) {
   const sessionCtx = useAuthSession();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [moreOpen, setMoreOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
-  const moreMenuRef = useRef<HTMLDivElement>(null);
   const timeoutRetryAttemptedRef = useRef(false);
   const bareMountCheckedRef = useRef(false);
 
   useEffect(() => {
-    if (!moreOpen && !menuOpen) return;
+    if (!menuOpen) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        setMoreOpen(false);
         setMenuOpen(false);
       }
     };
 
-    const handlePointerDown = (event: MouseEvent) => {
-      if (
-        moreOpen &&
-        moreMenuRef.current &&
-        !moreMenuRef.current.contains(event.target as Node)
-      ) {
-        setMoreOpen(false);
-      }
-    };
-
     document.addEventListener("keydown", handleKeyDown);
-    document.addEventListener("mousedown", handlePointerDown);
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
-      document.removeEventListener("mousedown", handlePointerDown);
     };
-  }, [moreOpen, menuOpen]);
+  }, [menuOpen]);
 
   // Synchronize authoritative server verification into root UI continuity context after mount.
   useEffect(() => {
@@ -225,7 +202,6 @@ export default function Navbar({
               href="/"
               onClick={() => {
                 setMenuOpen(false);
-                setMoreOpen(false);
               }}
               className="flex items-center group shrink-0 py-1"
             >
@@ -245,9 +221,9 @@ export default function Navbar({
             {/* Desktop Nav Links (hidden below lg to avoid crowding tablet headers) */}
             <div
               aria-label="Primary navigation"
-              className="hidden lg:flex items-center gap-1 xl:gap-1.5"
+              className="hidden lg:flex items-center gap-1.5 xl:gap-2"
             >
-              {primaryNavLinks.map((link) => (
+              {navLinks.map((link) => (
                 <Suspense
                   key={link.label}
                   fallback={
@@ -264,78 +240,6 @@ export default function Navbar({
                   />
                 </Suspense>
               ))}
-
-              {/* Secondary links render inline on wide desktop (xl+), collapse into More menu on lg */}
-              {secondaryNavLinks.map((link) => (
-                <div key={link.label} className="hidden xl:flex">
-                  <Suspense
-                    fallback={
-                      <Link href={link.href} className={desktopDefault}>
-                        {link.label}
-                      </Link>
-                    }
-                  >
-                    <ActiveAwareNavLink
-                      href={link.href}
-                      label={link.label}
-                      defaultClassName={desktopDefault}
-                      activeClassName={desktopActive}
-                    />
-                  </Suspense>
-                </div>
-              ))}
-
-              <div ref={moreMenuRef} className="relative xl:hidden">
-                <button
-                  type="button"
-                  onClick={() => setMoreOpen((prev) => !prev)}
-                  aria-expanded={moreOpen}
-                  aria-haspopup="menu"
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[13px] font-medium text-gray-600 hover:text-gray-950 hover:bg-gray-100/80 transition-colors whitespace-nowrap cursor-pointer"
-                >
-                  <span>More</span>
-                  <svg
-                    className={`w-3.5 h-3.5 text-gray-500 transition-transform ${moreOpen ? "rotate-180" : ""
-                      }`}
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    strokeWidth={2}
-                  >
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
-                  </svg>
-                </button>
-
-                {moreOpen && (
-                  <div
-                    role="menu"
-                    className="absolute left-0 mt-2 w-56 rounded-xl border border-gray-200 bg-white p-1.5 shadow-lg shadow-gray-900/5 z-50"
-                  >
-                    {secondaryNavLinks.map((link) => (
-                      <Suspense
-                        key={link.label}
-                        fallback={
-                          <Link
-                            href={link.href}
-                            onClick={() => setMoreOpen(false)}
-                            className="block px-3 py-2 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 hover:text-blue-600 transition-colors whitespace-nowrap"
-                          >
-                            {link.label}
-                          </Link>
-                        }
-                      >
-                        <ActiveAwareNavLink
-                          href={link.href}
-                          label={link.label}
-                          defaultClassName="block px-3 py-2 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 hover:text-blue-600 transition-colors whitespace-nowrap"
-                          activeClassName="block px-3 py-2 rounded-lg text-sm font-semibold bg-blue-50 text-blue-700 transition-colors whitespace-nowrap"
-                          onClick={() => setMoreOpen(false)}
-                        />
-                      </Suspense>
-                    ))}
-                  </div>
-                )}
-              </div>
             </div>
           </div>
 
