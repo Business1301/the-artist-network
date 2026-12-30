@@ -15,7 +15,7 @@ export default function ArtistCard({ artist, isDemo = false }: ArtistCardProps) 
   const initials = artist.stage_name ? artist.stage_name.slice(0, 2).toUpperCase() : "AN";
 
   return (
-    <div className="group relative block bg-white rounded-2xl border border-gray-200/90 shadow-sm hover:shadow-lg transition-all duration-300 overflow-hidden">
+    <div className="group relative h-full flex flex-col bg-white rounded-2xl border border-gray-200/90 shadow-xs hover:shadow-md transition-all duration-300 overflow-hidden">
       {/* Primary Card Navigation Link covering the whole card */}
       <Link
         href={profileUrl}
@@ -23,18 +23,18 @@ export default function ArtistCard({ artist, isDemo = false }: ArtistCardProps) 
         aria-label={`View ${artist.stage_name}'s full profile`}
       />
 
-      {/* Featured Portrait Media */}
-      <div className="relative aspect-[4/5] w-full bg-zinc-900 overflow-hidden pointer-events-none">
+      {/* Compact Portrait Media */}
+      <div className="relative aspect-square w-full bg-zinc-900 overflow-hidden pointer-events-none shrink-0">
         {displayImage ? (
           <SafeOptimizedImage
             src={displayImage}
             alt={artist.stage_name}
             fill
-            sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
-            className="object-cover group-hover:scale-105 transition-transform duration-500"
+            sizes="(max-width: 639px) 100vw, (max-width: 1023px) 50vw, (max-width: 1279px) 33vw, 25vw"
+            className="object-cover object-[50%_20%] group-hover:scale-105 transition-transform duration-500"
           />
         ) : (
-          <div className="w-full h-full bg-gradient-to-br from-zinc-800 to-zinc-950 flex items-center justify-center text-zinc-400 font-extrabold text-4xl">
+          <div className="w-full h-full bg-gradient-to-br from-zinc-800 to-zinc-950 flex items-center justify-center text-zinc-400 font-extrabold text-3xl">
             {initials}
           </div>
         )}
@@ -42,14 +42,14 @@ export default function ArtistCard({ artist, isDemo = false }: ArtistCardProps) 
         {/* Verification Status Badge Overlay */}
         {!isDemo ? (
           artist.is_verified ? (
-            <div className="absolute top-3 left-3 z-10">
+            <div className="absolute top-2.5 left-2.5 z-10">
               <span
-                className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-white/95 text-emerald-700 border border-emerald-200/90 shadow-sm backdrop-blur-sm flex items-center gap-1.5"
+                className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/95 text-emerald-700 border border-emerald-200/90 shadow-xs backdrop-blur-sm flex items-center gap-1"
                 title="Identity verified by platform administration. Platform verification does not guarantee performance, safety, or suitability."
                 aria-label="Verified Artist Profile"
               >
                 <svg
-                  className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0"
+                  className="w-3 h-3 text-emerald-600 flex-shrink-0"
                   fill="currentColor"
                   viewBox="0 0 20 20"
                   aria-hidden="true"
@@ -64,9 +64,9 @@ export default function ArtistCard({ artist, isDemo = false }: ArtistCardProps) 
               </span>
             </div>
           ) : (
-            <div className="absolute top-3 left-3 z-10">
+            <div className="absolute top-2.5 left-2.5 z-10">
               <span
-                className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-white/90 text-zinc-600 border border-zinc-200/90 shadow-2xs backdrop-blur-xs flex items-center gap-1.5"
+                className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-white/90 text-zinc-600 border border-zinc-200/90 shadow-2xs backdrop-blur-xs flex items-center gap-1"
                 title="Published community profile — identity verification not requested or pending review."
                 aria-label="Unverified Community Profile"
               >
@@ -77,9 +77,9 @@ export default function ArtistCard({ artist, isDemo = false }: ArtistCardProps) 
           )
         ) : (
           /* Demo Profile Indicator — Clearly separated from real database verification */
-          <div className="absolute top-3 left-3 z-10">
+          <div className="absolute top-2.5 left-2.5 z-10">
             <span
-              className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-500/95 text-white shadow-sm flex items-center gap-1"
+              className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/95 text-white shadow-xs flex items-center gap-1"
               title="Demonstration showcase profile only — not a real artist."
               aria-label="Demonstration Sample Profile"
             >
@@ -89,18 +89,21 @@ export default function ArtistCard({ artist, isDemo = false }: ArtistCardProps) 
         )}
       </div>
 
-      {/* Card Info Body matching Screenshot: bottom-right social icons alongside category & location */}
-      <div className="p-4 sm:p-5 flex items-end justify-between gap-3 pointer-events-none">
+      {/* Compact Card Info Body */}
+      <div className="p-3.5 sm:p-4 flex-1 flex items-end justify-between gap-2.5 pointer-events-none">
         <div className="min-w-0 flex-1">
-          <h3 className="font-extrabold text-gray-900 text-base sm:text-lg uppercase tracking-wide group-hover:text-purple-600 transition-colors line-clamp-1">
+          <h3
+            title={artist.stage_name}
+            className="font-extrabold text-gray-900 text-sm sm:text-[15px] leading-snug uppercase tracking-wide group-hover:text-purple-600 transition-colors truncate"
+          >
             {artist.stage_name}
           </h3>
 
-          <div className="mt-2.5 space-y-1.5 text-xs sm:text-sm text-gray-500 font-medium">
+          <div className="mt-1.5 space-y-1 text-xs text-gray-500 font-medium">
             {/* Category with Person Icon */}
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 min-w-0">
               <svg
-                className="w-4 h-4 text-gray-400 flex-shrink-0"
+                className="w-3.5 h-3.5 text-gray-400 flex-shrink-0"
                 fill="none"
                 stroke="currentColor"
                 viewBox="0 0 24 24"
@@ -117,9 +120,9 @@ export default function ArtistCard({ artist, isDemo = false }: ArtistCardProps) 
             </div>
 
             {/* Location with Compass Icon */}
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 min-w-0">
               <svg
-                className="w-4 h-4 text-gray-400 flex-shrink-0"
+                className="w-3.5 h-3.5 text-gray-400 flex-shrink-0"
                 fill="none"
                 stroke="currentColor"
                 viewBox="0 0 24 24"
@@ -138,8 +141,8 @@ export default function ArtistCard({ artist, isDemo = false }: ArtistCardProps) 
           </div>
         </div>
 
-        {/* Social Icons at bottom-right of the white info section */}
-        <div className="relative z-10 pointer-events-auto flex-shrink-0 self-end pb-0.5">
+        {/* Social Icons at bottom-right of the card info section */}
+        <div className="relative z-10 pointer-events-auto flex-shrink-0 self-end">
           <ArtistSocialLinks
             instagramUrl={artist.instagram_url}
             youtubeUrl={artist.youtube_url}

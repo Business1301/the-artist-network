@@ -112,7 +112,7 @@ async function DirectoryContent({ searchParams }: PageProps) {
 
   const { minPrice, maxPrice } = parsePriceRange(params.price);
   const currentPage = Math.max(1, Number(params.page) || 1);
-  const pageSize = 9;
+  const pageSize = 12;
   const isVerifiedOnly = params.verifiedOnly === "true";
 
   const filters: ArtistDiscoveryFilters = {
@@ -257,7 +257,7 @@ async function DirectoryContent({ searchParams }: PageProps) {
         {/* RESULTS GRID OR EMPTY STATES */}
         {displayArtists.length > 0 ? (
           <div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 mb-10">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5 mb-10">
               {displayArtists.map((artist) => (
                 <ArtistCard key={artist.id} artist={artist} isDemo={isDemoActive} />
               ))}
@@ -384,9 +384,9 @@ function DirectoryLoadingSkeleton() {
         <div className="h-8 w-64 bg-gray-200 rounded-xl animate-pulse mb-3" />
         <div className="h-4 w-96 bg-gray-200 rounded-lg animate-pulse mb-8" />
         <div className="h-32 bg-white rounded-2xl border border-gray-200 animate-pulse mb-8" />
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <div key={i} className="h-80 bg-white rounded-2xl border border-gray-200 animate-pulse" />
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
+          {Array.from({ length: 8 }).map((_, i) => (
+            <div key={i} className="h-72 bg-white rounded-2xl border border-gray-200 animate-pulse" />
           ))}
         </div>
       </div>
