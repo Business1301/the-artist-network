@@ -22,7 +22,6 @@ interface PageProps {
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
-  await connection();
   const { slug } = await params;
   const event = await getPublicLocalEventBySlug(slug);
 

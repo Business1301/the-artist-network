@@ -379,14 +379,13 @@ export default function RestaurantDashboardClient({
         return;
       }
       setGigBanner(res.message || null);
-      await refreshMyProfile();
     } catch {
       setMyProfile(prevProfile);
       setVisibilityError("Unable to update Visible to Artists toggle.");
     } finally {
       setIsTogglingVisibility(false);
     }
-  }, [myProfile, isTogglingVisibility, refreshMyProfile]);
+  }, [myProfile, isTogglingVisibility]);
 
   const fetchPostedGigs = useCallback(async (forceRefresh: boolean) => {
     if (!forceRefresh && gigsLoadedRef.current) {
@@ -500,8 +499,21 @@ export default function RestaurantDashboardClient({
     [fetchPostedGigs]
   );
 
+  const preloadTabChunk = useCallback((tab: DashboardTab) => {
+    if (tab === "verification") {
+      void import("@/app/components/business/BusinessVerificationPanel");
+    } else if (tab === "gigs") {
+      void import("@/app/components/business/BusinessGigsManager");
+    } else if (tab === "events") {
+      void import("@/app/components/business/BusinessLiveEventsPanel");
+    } else if (tab === "partnership") {
+      void import("@/app/components/business/BusinessPartnershipPanel");
+    }
+  }, []);
+
   const handleSelectTab = useCallback(
     (tab: DashboardTab) => {
+      preloadTabChunk(tab);
       setActiveTab(tab);
       if (tab === "gigs") {
         void ensurePostedGigsLoaded();
@@ -511,7 +523,12 @@ export default function RestaurantDashboardClient({
         void ensureVerificationAppsLoaded();
       }
     },
-    [ensurePostedGigsLoaded, ensureLiveEventsLoaded, ensureVerificationAppsLoaded]
+    [
+      preloadTabChunk,
+      ensurePostedGigsLoaded,
+      ensureLiveEventsLoaded,
+      ensureVerificationAppsLoaded,
+    ]
   );
 
   // Derived real counts
@@ -580,7 +597,7 @@ export default function RestaurantDashboardClient({
                     <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-purple-50 text-purple-700 border border-purple-200">
                       {myProfile
                         ? BUSINESS_CATEGORY_LABELS[myProfile.business_category] ||
-                          myProfile.business_category
+                        myProfile.business_category
                         : "Venue / Organiser"}
                     </span>
                     {myProfile && (
@@ -611,18 +628,16 @@ export default function RestaurantDashboardClient({
                             ? "Suspended accounts remain hidden from Artists."
                             : "One-click toggle: control whether verified Artists can discover your Business profile and venue identity."
                         }
-                        className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-[11px] font-bold border transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
-                          myProfile.artist_directory_visible
-                            ? "bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100"
-                            : "bg-gray-100 text-gray-700 border-gray-300 hover:bg-gray-200"
-                        }`}
+                        className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-[11px] font-bold border transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${myProfile.artist_directory_visible
+                          ? "bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100"
+                          : "bg-gray-100 text-gray-700 border-gray-300 hover:bg-gray-200"
+                          }`}
                       >
                         <span
-                          className={`inline-block w-2 h-2 rounded-full ${
-                            myProfile.artist_directory_visible
-                              ? "bg-emerald-500"
-                              : "bg-gray-400"
-                          }`}
+                          className={`inline-block w-2 h-2 rounded-full ${myProfile.artist_directory_visible
+                            ? "bg-emerald-500"
+                            : "bg-gray-400"
+                            }`}
                         />
                         <span>
                           Visible to Artists:{" "}
@@ -648,13 +663,15 @@ export default function RestaurantDashboardClient({
                 {myProfile && (
                   <button
                     type="button"
+                    onMouseEnter={() => preloadTabChunk("verification")}
+                    onFocus={() => preloadTabChunk("verification")}
                     onClick={() => handleSelectTab("verification")}
                     className="flex-1 md:flex-none text-center px-4 py-2.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-bold transition-colors cursor-pointer"
                   >
                     Business Verification:{" "}
                     {BUSINESS_VERIFICATION_STATUS_META[
                       (myProfile.verification_status as BusinessVerificationStatus) ||
-                        "unverified"
+                      "unverified"
                     ]?.label || "Not Submitted"}
                   </button>
                 )}
@@ -669,6 +686,7 @@ export default function RestaurantDashboardClient({
                 )}
                 <Link
                   href="/artists"
+                  prefetch={false}
                   className="flex-1 md:flex-none text-center px-4 py-2.5 rounded-xl border border-gray-200 hover:bg-gray-50 text-gray-700 text-xs font-semibold transition-colors"
                 >
                   Browse Artists
@@ -849,6 +867,8 @@ export default function RestaurantDashboardClient({
           {/* Tabs */}
           <div className="flex items-center gap-3 border-b border-gray-200 mb-8 pb-1 overflow-x-auto">
             <button
+              onMouseEnter={() => preloadTabChunk("gigs")}
+              onFocus={() => preloadTabChunk("gigs")}
               onClick={() => handleSelectTab("gigs")}
               className={`pb-3 px-2 text-sm font-bold border-b-2 transition-all whitespace-nowrap flex items-center gap-2 cursor-pointer ${activeTab === "gigs"
                 ? "border-purple-600 text-purple-600"
@@ -863,6 +883,8 @@ export default function RestaurantDashboardClient({
               )}
             </button>
             <button
+              onMouseEnter={() => preloadTabChunk("events")}
+              onFocus={() => preloadTabChunk("events")}
               onClick={() => handleSelectTab("events")}
               className={`pb-3 px-2 text-sm font-bold border-b-2 transition-all whitespace-nowrap flex items-center gap-2 cursor-pointer ${activeTab === "events"
                 ? "border-purple-600 text-purple-600"
@@ -894,6 +916,8 @@ export default function RestaurantDashboardClient({
               )}
             </button>
             <button
+              onMouseEnter={() => preloadTabChunk("verification")}
+              onFocus={() => preloadTabChunk("verification")}
               onClick={() => handleSelectTab("verification")}
               className={`pb-3 px-2 text-sm font-bold border-b-2 transition-all whitespace-nowrap flex items-center gap-2 cursor-pointer ${activeTab === "verification"
                 ? "border-purple-600 text-purple-600"
@@ -903,28 +927,29 @@ export default function RestaurantDashboardClient({
               Business Verification
               {myProfile && (
                 <span
-                  className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold border ${
-                    myProfile.is_verified &&
+                  className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold border ${myProfile.is_verified &&
                     myProfile.verification_status === "verified"
-                      ? "bg-emerald-100 text-emerald-800 border-emerald-200"
-                      : myProfile.verification_status === "rejected" ||
-                          myProfile.verification_status === "revoked"
-                        ? "bg-red-100 text-red-800 border-red-200"
-                        : myProfile.verification_status === "under_review"
-                          ? "bg-indigo-100 text-indigo-800 border-indigo-200"
-                          : myProfile.verification_status === "pending"
-                            ? "bg-amber-100 text-amber-900 border-amber-200"
-                            : "bg-gray-100 text-gray-600 border-gray-200"
-                  }`}
+                    ? "bg-emerald-100 text-emerald-800 border-emerald-200"
+                    : myProfile.verification_status === "rejected" ||
+                      myProfile.verification_status === "revoked"
+                      ? "bg-red-100 text-red-800 border-red-200"
+                      : myProfile.verification_status === "under_review"
+                        ? "bg-indigo-100 text-indigo-800 border-indigo-200"
+                        : myProfile.verification_status === "pending"
+                          ? "bg-amber-100 text-amber-900 border-amber-200"
+                          : "bg-gray-100 text-gray-600 border-gray-200"
+                    }`}
                 >
                   {BUSINESS_VERIFICATION_STATUS_META[
                     (myProfile.verification_status as BusinessVerificationStatus) ||
-                      "unverified"
+                    "unverified"
                   ]?.label || "Not Submitted"}
                 </span>
               )}
             </button>
             <button
+              onMouseEnter={() => preloadTabChunk("partnership")}
+              onFocus={() => preloadTabChunk("partnership")}
               onClick={() => handleSelectTab("partnership")}
               className={`pb-3 px-2 text-sm font-bold border-b-2 transition-all whitespace-nowrap flex items-center gap-2 cursor-pointer ${activeTab === "partnership"
                 ? "border-purple-600 text-purple-600"
@@ -1023,7 +1048,8 @@ export default function RestaurantDashboardClient({
                   </button>
                 </div>
               ) : (
-                <div className="bg-white rounded-2xl border border-gray-200 p-10 text-center shadow-sm">
+                <div className="bg-white rounded-2xl border border-gray-200 p-10 text-center shadow-sm flex flex-col items-center gap-3">
+                  <div className="w-6 h-6 border-2 border-purple-600 border-t-transparent rounded-full animate-spin" />
                   <p className="text-xs font-medium text-gray-500">
                     Loading business verification status and submission history…
                   </p>
@@ -1127,12 +1153,14 @@ export default function RestaurantDashboardClient({
                   <div className="mt-auto flex items-center gap-2 pt-2 border-t border-gray-100">
                     <Link
                       href="/artists"
+                      prefetch={false}
                       className="flex-1 text-center py-2 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-700 text-xs font-semibold"
                     >
                       Profile
                     </Link>
                     <Link
                       href="/artists"
+                      prefetch={false}
                       className="flex-1 text-center py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold"
                     >
                       Enquire

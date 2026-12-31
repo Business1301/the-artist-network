@@ -91,6 +91,7 @@ export default function AdminNavbar({ adminName, adminEmail }: AdminNavbarProps)
 
             <Link
               href="/"
+              prefetch={false}
               className="text-xs text-gray-700 hover:text-blue-700 px-3 py-2 rounded-xl border border-gray-200 hover:bg-blue-50/60 hover:border-blue-200 transition-colors font-semibold flex items-center gap-1.5 shadow-2xs"
             >
               <span>🏠</span>
@@ -99,6 +100,7 @@ export default function AdminNavbar({ adminName, adminEmail }: AdminNavbarProps)
 
             <Link
               href="/artists"
+              prefetch={false}
               className="text-xs text-gray-700 hover:text-gray-900 px-3 py-2 rounded-xl border border-gray-200 hover:bg-gray-50 transition-colors font-medium flex items-center gap-1.5 shadow-2xs"
             >
               <span>Marketplace</span>

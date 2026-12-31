@@ -1,7 +1,6 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { requireArtist } from "@/lib/auth/artist";
-import { getVerifiedArtistEligibility } from "@/lib/supabase/authCache";
 import { getArtistProfile } from "@/app/actions/artist";
 import { getArtistEnquiriesAction } from "@/app/actions/enquiries";
 import { DashboardPanelSkeleton } from "@/app/components/RouteSkeletons";
@@ -11,22 +10,25 @@ export const instant = false;
 
 async function ArtistDashboardLoader() {
   await connection();
-  const [verifiedArtist, eligibility, profileRes, enquiriesRes] = await Promise.all([
+  const [verifiedArtist, profileRes, enquiriesRes] = await Promise.all([
     requireArtist("/dashboard/artist"),
-    getVerifiedArtistEligibility(),
     getArtistProfile(),
     getArtistEnquiriesAction({ status: "all", limit: 50 }),
   ]);
 
-  const canAccessBusinessOpportunities =
-    eligibility.canAccessBusinessOpportunities;
+  const profile = profileRes.success ? profileRes.profile || null : null;
+  const canAccessBusinessOpportunities = Boolean(
+    profile &&
+      profile.is_verified === true &&
+      profile.profile_status === "published"
+  );
 
   return (
     <ArtistDashboardClient
       key={verifiedArtist.id}
       initialUserId={verifiedArtist.id}
       initialUserEmail={verifiedArtist.email || null}
-      initialProfile={profileRes.success ? profileRes.profile || null : null}
+      initialProfile={profile}
       initialPortfolio={profileRes.success ? profileRes.portfolio || [] : []}
       initialEnquiries={
         enquiriesRes.success && enquiriesRes.data ? enquiriesRes.data : []

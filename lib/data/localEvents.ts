@@ -71,7 +71,7 @@ async function fetchCachedPublicLocalEvents(
   filters: PublicLocalEventsFilters
 ): Promise<PublicLocalEventsResult> {
   "use cache";
-  cacheLife({ stale: 30, revalidate: 60, expire: 3600 });
+  cacheLife({ stale: 300, revalidate: 300, expire: 3600 });
   cacheTag("public-events");
 
   const page = Math.max(1, filters.page ?? 1);
@@ -224,7 +224,7 @@ async function fetchCachedPublicLocalEventBySlug(
   slug: string
 ): Promise<PublicLocalEvent | null> {
   "use cache";
-  cacheLife({ stale: 30, revalidate: 60, expire: 3600 });
+  cacheLife({ stale: 300, revalidate: 300, expire: 3600 });
   cacheTag("public-events");
 
   const supabase = createPublicAnonClient();
@@ -262,7 +262,7 @@ async function fetchCachedPublicEventVenueBySlug(
   venueSlug: string
 ): Promise<PublicEventVenue | null> {
   "use cache";
-  cacheLife({ stale: 30, revalidate: 60, expire: 3600 });
+  cacheLife({ stale: 300, revalidate: 300, expire: 3600 });
   cacheTag("public-events");
 
   const supabase = createPublicAnonClient();
@@ -342,7 +342,7 @@ async function fetchCachedArtistUpcomingPublicEvents(
   artistId: string
 ): Promise<ArtistUpcomingPublicEvent[]> {
   "use cache";
-  cacheLife({ stale: 30, revalidate: 60, expire: 3600 });
+  cacheLife({ stale: 300, revalidate: 300, expire: 3600 });
   cacheTag("public-events");
 
   const supabase = createPublicAnonClient();

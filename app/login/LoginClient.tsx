@@ -378,6 +378,7 @@ function LoginForm({ redirectTo, isUnauthorized, isAuthTimeout }: LoginClientPro
             Don&apos;t have an account yet?{" "}
             <Link
               href="/signup"
+              prefetch={false}
               className="font-bold text-purple-600 hover:text-purple-800 transition-colors"
             >
               Create an account

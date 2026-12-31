@@ -200,6 +200,7 @@ export default function Navbar({
           <div className="flex items-center gap-6 xl:gap-8 min-w-0">
             <Link
               href="/"
+              prefetch={false}
               onClick={() => {
                 setMenuOpen(false);
               }}

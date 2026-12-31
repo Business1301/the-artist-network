@@ -136,6 +136,7 @@ export default async function AdminOverviewPage() {
             </Link>
             <Link
               href="/artists"
+              prefetch={false}
               target="_blank"
               className="text-[11px] font-medium text-gray-400 hover:text-gray-600 inline-flex items-center gap-0.5"
             >

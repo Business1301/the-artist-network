@@ -198,14 +198,30 @@ export default function ArtistDashboardClient({
     [isVerifiedArtistEligible]
   );
 
+  const preloadTabChunk = useCallback(
+    (tab: "overview" | "portfolio" | "enquiries" | "applications" | "events") => {
+      if (tab === "enquiries") {
+        void import("@/app/components/ArtistEnquiriesInbox");
+      } else if (tab === "applications") {
+        void import("@/app/components/artist/ArtistGigApplicationsPanel");
+      } else if (tab === "events") {
+        void import("@/app/components/artist/ArtistLiveEventsPanel");
+      } else if (tab === "portfolio") {
+        void import("@/app/components/GoogleDriveVideoEmbed");
+      }
+    },
+    []
+  );
+
   const handleSelectTab = useCallback(
     (tab: "overview" | "portfolio" | "enquiries" | "applications" | "events") => {
+      preloadTabChunk(tab);
       setActiveTab(tab);
       if (tab === "applications" && isVerifiedArtistEligible) {
         void fetchGigApplications(false);
       }
     },
-    [isVerifiedArtistEligible, fetchGigApplications]
+    [preloadTabChunk, isVerifiedArtistEligible, fetchGigApplications]
   );
 
   // Calculate real completion score (0 to 100%) based strictly on completed fields
@@ -259,6 +275,7 @@ export default function ArtistDashboardClient({
           <div className="flex items-center gap-4">
             <Link
               href="/dashboard/artist/edit"
+              prefetch={false}
               className="text-blue-600 hover:text-blue-800 font-bold transition-colors"
             >
               Edit Profile &amp; Portfolio →
@@ -416,6 +433,7 @@ export default function ArtistDashboardClient({
                 {profile.profile_status === "published" && (
                   <Link
                     href={`/artists/${profile.slug}`}
+                    prefetch={false}
                     target="_blank"
                     className="flex-1 md:flex-none text-center px-4 py-2.5 rounded-xl border border-gray-200 hover:bg-gray-50 text-gray-700 text-xs font-semibold transition-colors"
                   >
@@ -424,6 +442,7 @@ export default function ArtistDashboardClient({
                 )}
                 <Link
                   href="/dashboard/artist/edit"
+                  prefetch={false}
                   className="flex-1 md:flex-none text-center px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold shadow-sm transition-colors"
                 >
                   Edit Profile &amp; Rates
@@ -456,6 +475,7 @@ export default function ArtistDashboardClient({
                     ))}
                     <Link
                       href="/dashboard/artist/edit"
+                      prefetch={false}
                       className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200 hover:bg-purple-100 transition-colors"
                     >
                       Complete now →
@@ -595,6 +615,8 @@ export default function ArtistDashboardClient({
             Overview &amp; Actions
           </button>
           <button
+            onMouseEnter={() => preloadTabChunk("applications")}
+            onFocus={() => preloadTabChunk("applications")}
             onClick={() => handleSelectTab("applications")}
             className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
               activeTab === "applications"
@@ -610,7 +632,9 @@ export default function ArtistDashboardClient({
             )}
           </button>
           <button
-            onClick={() => setActiveTab("enquiries")}
+            onMouseEnter={() => preloadTabChunk("enquiries")}
+            onFocus={() => preloadTabChunk("enquiries")}
+            onClick={() => handleSelectTab("enquiries")}
             className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
               activeTab === "enquiries"
                 ? "bg-purple-600 text-white shadow-sm"
@@ -629,7 +653,9 @@ export default function ArtistDashboardClient({
             ) : null}
           </button>
           <button
-            onClick={() => setActiveTab("portfolio")}
+            onMouseEnter={() => preloadTabChunk("portfolio")}
+            onFocus={() => preloadTabChunk("portfolio")}
+            onClick={() => handleSelectTab("portfolio")}
             className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
               activeTab === "portfolio"
                 ? "bg-purple-600 text-white shadow-sm"
@@ -639,7 +665,9 @@ export default function ArtistDashboardClient({
             Portfolio Media ({portfolio.length})
           </button>
           <button
-            onClick={() => setActiveTab("events")}
+            onMouseEnter={() => preloadTabChunk("events")}
+            onFocus={() => preloadTabChunk("events")}
+            onClick={() => handleSelectTab("events")}
             className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
               activeTab === "events"
                 ? "bg-purple-600 text-white shadow-sm"
@@ -657,6 +685,7 @@ export default function ArtistDashboardClient({
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               <Link
                 href="/dashboard/artist/edit"
+                prefetch={false}
                 className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm hover:border-purple-200 hover:shadow-md transition-all group"
               >
                 <div className="flex items-center gap-3 mb-3">
@@ -673,6 +702,7 @@ export default function ArtistDashboardClient({
 
               <Link
                 href="/dashboard/artist/edit"
+                prefetch={false}
                 className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm hover:border-purple-200 hover:shadow-md transition-all group"
               >
                 <div className="flex items-center gap-3 mb-3">
@@ -690,6 +720,7 @@ export default function ArtistDashboardClient({
               {profile?.profile_status === "published" && profile.slug ? (
                 <Link
                   href={`/artists/${profile.slug}`}
+                  prefetch={false}
                   target="_blank"
                   className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm hover:border-emerald-200 hover:shadow-md transition-all group"
                 >
@@ -835,12 +866,14 @@ export default function ArtistDashboardClient({
                     </button>
                     <Link
                       href="/opportunities/businesses"
+                      prefetch={false}
                       className="px-4 py-2 rounded-xl border border-purple-200 bg-purple-50 hover:bg-purple-100 text-purple-700 text-xs font-bold transition-colors"
                     >
                       Browse Businesses →
                     </Link>
                     <Link
                       href="/opportunities/business-gigs"
+                      prefetch={false}
                       className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold transition-colors"
                     >
                       Browse Gigs →
@@ -877,13 +910,16 @@ export default function ArtistDashboardClient({
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <Link
                   href="/local-events"
+                  prefetch={false}
                   className="px-3.5 py-2 rounded-xl border border-gray-200 hover:bg-gray-50 text-xs font-semibold text-gray-700"
                 >
                   View Local Events →
                 </Link>
                 <button
                   type="button"
-                  onClick={() => setActiveTab("events")}
+                  onMouseEnter={() => preloadTabChunk("events")}
+                  onFocus={() => preloadTabChunk("events")}
+                  onClick={() => handleSelectTab("events")}
                   className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold cursor-pointer"
                 >
                   Manage Live Events →
@@ -894,6 +930,7 @@ export default function ArtistDashboardClient({
             {/* Gig Schedule & Calendar — Live */}
             <Link
               href="/dashboard/artist/calendar"
+              prefetch={false}
               className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm hover:border-purple-200 hover:shadow-md transition-all group flex flex-col gap-3 no-underline"
             >
               <div className="flex items-center gap-3">
@@ -924,6 +961,7 @@ export default function ArtistDashboardClient({
               </div>
               <Link
                 href="/dashboard/artist/edit"
+                prefetch={false}
                 className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold transition-colors"
               >
                 Manage Portfolio Media →

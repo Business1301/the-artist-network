@@ -223,6 +223,7 @@ export default function ClientDashboardClient({
           <div className="flex items-center gap-4">
             <Link
               href="/artists"
+              prefetch={false}
               className="text-purple-600 hover:text-purple-800 font-bold transition-colors"
             >
               Discover Artists Directory →
@@ -277,6 +278,7 @@ export default function ClientDashboardClient({
             <div className="flex items-center gap-3 w-full md:w-auto">
               <Link
                 href="/artists"
+                prefetch={false}
                 className="w-full md:w-auto px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs sm:text-sm font-bold shadow-xs transition-colors text-center"
               >
                 + Find Another Artist
@@ -474,6 +476,7 @@ export default function ClientDashboardClient({
             <div className="pt-2">
               <Link
                 href="/artists"
+                prefetch={false}
                 className="inline-flex px-6 py-3 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs sm:text-sm font-bold shadow-xs transition-colors"
               >
                 Browse All Artists →
@@ -516,6 +519,7 @@ export default function ClientDashboardClient({
                               ? `/artists/${enquiry.artist_profile.slug}`
                               : "/artists"
                           }
+                          prefetch={false}
                           onClick={(e) => e.stopPropagation()}
                           className="text-base sm:text-lg font-black text-gray-900 hover:text-purple-600 transition-colors"
                         >

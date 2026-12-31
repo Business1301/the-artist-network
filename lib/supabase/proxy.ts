@@ -1,7 +1,10 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { getCanonicalSiteOrigin } from "@/lib/auth/origin";
-import { isSupabaseAuthCookieName } from "./authCookie";
+import {
+  hasFreshSupabaseAccessTokenCookie,
+  isSupabaseAuthCookieName,
+} from "./authCookie";
 import { isTransientAuthError, withPromiseTimeout } from "./authError";
 import { isSupabaseConfigured } from "./client";
 
@@ -199,10 +202,18 @@ export async function updateSession(request: NextRequest) {
     return applyPrivateNoStoreHeaders(supabaseResponse, staticPublicVary);
   }
 
-  // Do not run remote Supabase Auth round trips on public routes (GET/HEAD).
-  // Public pages verify auth lazily on the client or inside streaming Suspense boundaries,
-  // while Server Action POSTs and protected routes always verify via getUser().
-  if (!protectedRoute && !isServerActionPost) {
+  // Do not run remote Supabase Auth round trips on public routes (GET/HEAD) or on
+  // Server Action POSTs (Server Actions natively refresh/set cookies and strictly
+  // execute `getVerifiedUserProfile()` / `getUser()` + `public.profiles` themselves).
+  if (!protectedRoute || isServerActionPost) {
+    return applyPrivateNoStoreHeaders(supabaseResponse, staticPublicVary);
+  }
+
+  // Performance: If a protected GET already carries a non-expired access token (>60s left),
+  // skip the redundant middleware `getUser()` network RTT and let the Server Layout/Page
+  // guard (`requireAdmin`/`requireArtist`/`requireBusiness`/`requireClient`) run the
+  // authoritative fail-closed `supabase.auth.getUser()` + `public.profiles` DB check.
+  if (hasFreshSupabaseAccessTokenCookie(allCookies, 60)) {
     return applyPrivateNoStoreHeaders(supabaseResponse, staticPublicVary);
   }
 
