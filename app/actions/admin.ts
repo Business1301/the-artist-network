@@ -29,6 +29,14 @@ export interface AdminMetrics {
   totalBusinesses: number;
 }
 
+export interface SuspendedArtistSummary {
+  id: string;
+  stage_name: string;
+  category: string;
+  city: string;
+  experience_years: number | null;
+}
+
 export interface AdminAuditRecord {
   id: string;
   admin_id: string | null;
@@ -446,6 +454,32 @@ export async function getAdminAuditLogs(
     page: safePage,
     pageSize: safePageSize,
   };
+}
+
+/**
+ * Lightweight suspended artist summary for the Admin Overview queue.
+ */
+export async function getSuspendedArtistSummaries(
+  limit = 5
+): Promise<SuspendedArtistSummary[]> {
+  await requireAdmin();
+  const supabase = await createClient();
+  const safeLimit = Math.min(25, Math.max(1, limit));
+
+  const { data, error } = await supabase
+    .from("artist_profiles")
+    .select("id, stage_name, category, city, experience_years")
+    .eq("profile_status", "suspended")
+    .order("created_at", { ascending: false })
+    .limit(safeLimit);
+
+  if (error) {
+    throw new Error(
+      `Database error querying suspended artist summaries: ${error.message}`
+    );
+  }
+
+  return (data || []) as SuspendedArtistSummary[];
 }
 
 /**

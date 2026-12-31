@@ -19,11 +19,7 @@ import {
   type BusinessVerificationApplication,
   type BusinessVerificationStatus,
 } from "@/lib/gigs/types";
-import BusinessGigsManager from "@/app/components/business/BusinessGigsManager";
 import BusinessTrustBadges from "@/app/components/business/BusinessTrustBadges";
-import BusinessPartnershipPanel from "@/app/components/business/BusinessPartnershipPanel";
-import BusinessVerificationPanel from "@/app/components/business/BusinessVerificationPanel";
-import BusinessLiveEventsPanel from "@/app/components/business/BusinessLiveEventsPanel";
 import { getMyBusinessLocalEventsAction } from "@/app/actions/localEvents";
 import type {
   BusinessEventVenueSettings,
@@ -59,6 +55,52 @@ const GigFormModal = dynamic(
 const BusinessProfileSettingsModal = dynamic(
   () => import("@/app/components/business/BusinessProfileSettingsModal"),
   { ssr: false }
+);
+const BusinessGigsManager = dynamic(
+  () => import("@/app/components/business/BusinessGigsManager"),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="bg-white rounded-2xl border border-gray-200 p-10 text-center shadow-sm">
+        <p className="text-xs font-medium text-gray-500">Loading posted gigs…</p>
+      </div>
+    ),
+  }
+);
+const BusinessPartnershipPanel = dynamic(
+  () => import("@/app/components/business/BusinessPartnershipPanel"),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="bg-white rounded-2xl border border-gray-200 p-10 text-center shadow-sm">
+        <p className="text-xs font-medium text-gray-500">Loading partnership panel…</p>
+      </div>
+    ),
+  }
+);
+const BusinessVerificationPanel = dynamic(
+  () => import("@/app/components/business/BusinessVerificationPanel"),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="bg-white rounded-2xl border border-gray-200 p-10 text-center shadow-sm">
+        <p className="text-xs font-medium text-gray-500">
+          Loading business verification panel…
+        </p>
+      </div>
+    ),
+  }
+);
+const BusinessLiveEventsPanel = dynamic(
+  () => import("@/app/components/business/BusinessLiveEventsPanel"),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="bg-white rounded-2xl border border-gray-200 p-10 text-center shadow-sm">
+        <p className="text-xs font-medium text-gray-500">Loading live events…</p>
+      </div>
+    ),
+  }
 );
 
 type DashboardTab =

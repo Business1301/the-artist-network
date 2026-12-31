@@ -1,37 +1,29 @@
 import Link from "next/link";
 import {
   getAdminMetrics,
-  getArtistApplications,
+  getSuspendedArtistSummaries,
   getAdminAuditLogs,
 } from "@/app/actions/admin";
-import { getAdminBusinessesAction } from "@/app/actions/adminBusiness";
+import { getAdminBusinessOverviewCountsAction } from "@/app/actions/adminBusiness";
 import { formatIstTimestamp } from "@/lib/utils/dateFormat";
 
 export const instant = false;
 
 export default async function AdminOverviewPage() {
-  const [metrics, suspendedProfiles, recentAudit, adminBusinesses] =
+  const [metrics, suspendedProfiles, recentAudit, businessCounts] =
     await Promise.all([
       getAdminMetrics(),
-      getArtistApplications("suspended"),
+      getSuspendedArtistSummaries(5),
       getAdminAuditLogs(1, 6),
-      getAdminBusinessesAction(),
+      getAdminBusinessOverviewCountsAction(),
     ]);
 
-  const partnerRequestCount = adminBusinesses.filter(
-    (b) => b.partner_status === "requested"
-  ).length;
-  const pendingVerificationCount = adminBusinesses.filter(
-    (b) =>
-      b.verification_status === "pending" ||
-      b.verification_status === "under_review"
-  ).length;
-  const approvedPartnerCount = adminBusinesses.filter(
-    (b) => b.is_partner && b.partner_status === "approved"
-  ).length;
-  const verifiedBusinessCount = adminBusinesses.filter(
-    (b) => b.effective_verified
-  ).length;
+  const {
+    partnerRequestCount,
+    pendingVerificationCount,
+    approvedPartnerCount,
+    verifiedBusinessCount,
+  } = businessCounts;
 
   return (
     <div className="space-y-8">
@@ -237,7 +229,7 @@ export default async function AdminOverviewPage() {
               <h2 className="text-base font-bold text-gray-900 flex items-center gap-2">
                 <span>Suspended Profiles Queue</span>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-50 text-rose-700 border border-rose-200">
-                  {suspendedProfiles.length}
+                  {metrics.suspendedProfiles}
                 </span>
               </h2>
               <p className="text-xs text-gray-500 mt-0.5">

@@ -10,16 +10,17 @@ export const instant = false;
 
 async function ArtistCalendarLoader() {
   await connection();
-  await requireArtist("/dashboard/artist/calendar");
-
   const todayStr = getTodayIstDateStr();
   const [year, month] = todayStr.split("-").map(Number);
   const { startIso, endIso } = getMonthDateRange(year, month);
 
-  const result = await getArtistCalendarEventsAction({
-    start_date: startIso,
-    end_date: endIso,
-  });
+  const [, result] = await Promise.all([
+    requireArtist("/dashboard/artist/calendar"),
+    getArtistCalendarEventsAction({
+      start_date: startIso,
+      end_date: endIso,
+    }),
+  ]);
 
   return (
     <ArtistCalendarClient

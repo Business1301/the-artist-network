@@ -7,10 +7,7 @@ import { AuthNavbar, AuthFooter } from "../components/AuthShellWrappers";
 import OpportunitiesClient from "../components/OpportunitiesClient";
 import { DashboardPanelSkeleton } from "../components/RouteSkeletons";
 import { getVerifiedArtistEligibility } from "@/lib/supabase/authCache";
-import {
-  getArtistBusinessGigsAction,
-  getArtistEligibilityAction,
-} from "@/app/actions/businessGigs";
+import { getArtistBusinessGigsAction } from "@/app/actions/businessGigs";
 import { getArtistBusinessDirectoryAction } from "@/app/actions/businessDirectory";
 import type {
   ActiveBusinessForArtist,
@@ -48,7 +45,7 @@ async function OpportunitiesContent({
   const viewerState: ArtistOpportunityViewerState = authEligibility.viewerState;
 
   let initialBusinessGigs: ArtistVisibleGig[] = [];
-  let initialEligibility: ArtistEligibilityState | null =
+  const initialEligibility: ArtistEligibilityState | null =
     viewerState === "unverified_artist" || viewerState === "verified_artist"
       ? {
           canApply: authEligibility.canAccessBusinessOpportunities,
@@ -63,18 +60,14 @@ async function OpportunitiesContent({
 
   // Strictly fetch private Business Gigs & Business Directory ONLY when DB-verified Artist eligibility passes
   if (viewerState === "verified_artist") {
-    const [gigsRes, eligRes, dirRes] = await Promise.all([
+    const [gigsRes, dirRes] = await Promise.all([
       getArtistBusinessGigsAction({}),
-      getArtistEligibilityAction(),
       getArtistBusinessDirectoryAction({}),
     ]);
     if (gigsRes.success && gigsRes.data) {
       initialBusinessGigs = gigsRes.data;
     } else {
       initialGigsError = gigsRes.error || "Unable to fetch business gigs.";
-    }
-    if (eligRes.success && eligRes.data) {
-      initialEligibility = eligRes.data;
     }
     if (dirRes.success && dirRes.data) {
       initialBusinesses = dirRes.data;

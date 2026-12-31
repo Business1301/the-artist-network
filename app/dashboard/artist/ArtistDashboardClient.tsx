@@ -1,18 +1,57 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 
 import { ArtistProfileData, PortfolioItemData } from "@/app/actions/artist";
+import { getArtistGigApplicationsAction } from "@/app/actions/businessGigs";
 import { BookingEnquiryWithDetails } from "@/lib/enquiries/types";
 import type { ArtistGigApplicationItem } from "@/lib/gigs/types";
-import ArtistEnquiriesInbox from "@/app/components/ArtistEnquiriesInbox";
-import ArtistGigApplicationsPanel from "@/app/components/artist/ArtistGigApplicationsPanel";
+import { withPromiseTimeout } from "@/lib/supabase/authError";
 import ArtistVerificationRequiredCard from "@/app/components/artist/ArtistVerificationRequiredCard";
-import ArtistLiveEventsPanel from "@/app/components/artist/ArtistLiveEventsPanel";
 import SafeOptimizedImage from "@/app/components/SafeOptimizedImage";
-import GoogleDriveVideoEmbed from "@/app/components/GoogleDriveVideoEmbed";
 import { getSafeGoogleDriveUrls, getSafeYouTubeEmbedSrc } from "@/lib/utils/mediaUrls";
+
+const ArtistEnquiriesInbox = dynamic(
+  () => import("@/app/components/ArtistEnquiriesInbox"),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="bg-white rounded-2xl border border-gray-200 p-10 text-center shadow-sm">
+        <p className="text-xs font-medium text-gray-500">Loading booking enquiries…</p>
+      </div>
+    ),
+  }
+);
+const ArtistGigApplicationsPanel = dynamic(
+  () => import("@/app/components/artist/ArtistGigApplicationsPanel"),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="bg-white rounded-2xl border border-gray-200 p-10 text-center shadow-sm">
+        <p className="text-xs font-medium text-gray-500">Loading gig applications…</p>
+      </div>
+    ),
+  }
+);
+const ArtistLiveEventsPanel = dynamic(
+  () => import("@/app/components/artist/ArtistLiveEventsPanel"),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="bg-white rounded-2xl border border-gray-200 p-10 text-center shadow-sm">
+        <p className="text-xs font-medium text-gray-500">Loading live events…</p>
+      </div>
+    ),
+  }
+);
+const GoogleDriveVideoEmbed = dynamic(
+  () => import("@/app/components/GoogleDriveVideoEmbed"),
+  { ssr: false }
+);
+
+const GIG_APPS_TIMEOUT_MS = 10_000;
 
 interface ArtistDashboardClientProps {
   initialUserId?: string;
@@ -65,12 +104,30 @@ export default function ArtistDashboardClient({
   const [gigApplications, setGigApplications] = useState<ArtistGigApplicationItem[]>(
     initialGigApplications
   );
+  const [hasLoadedGigApps, setHasLoadedGigApps] = useState(
+    initialGigApplications.length > 0
+  );
+  const [isLoadingGigApps, setIsLoadingGigApps] = useState(false);
+  const [gigAppsError, setGigAppsError] = useState<string | null>(null);
+  const [gigAppsFetchEpoch, setGigAppsFetchEpoch] = useState(0);
+  const gigAppsLoadedRef = useRef(initialGigApplications.length > 0);
+  const gigAppsInFlightRef = useRef<Promise<void> | null>(null);
+  const gigAppsReqIdRef = useRef(0);
   const [prevInitialGigApps, setPrevInitialGigApps] =
     useState<ArtistGigApplicationItem[]>(initialGigApplications);
   if (initialGigApplications !== prevInitialGigApps) {
     setPrevInitialGigApps(initialGigApplications);
-    setGigApplications(initialGigApplications);
+    if (initialGigApplications.length > 0) {
+      setGigApplications(initialGigApplications);
+      setHasLoadedGigApps(true);
+    }
   }
+
+  useEffect(() => {
+    if (hasLoadedGigApps) {
+      gigAppsLoadedRef.current = true;
+    }
+  }, [hasLoadedGigApps]);
 
   const isVerifiedArtistEligible =
     canAccessBusinessOpportunities ??
@@ -79,6 +136,77 @@ export default function ArtistDashboardClient({
         profile.is_verified === true &&
         profile.profile_status === "published"
     );
+
+  const fetchGigApplications = useCallback(
+    async (forceRefresh: boolean) => {
+      if (!isVerifiedArtistEligible) {
+        return;
+      }
+      if (!forceRefresh && gigAppsLoadedRef.current) {
+        return;
+      }
+      if (gigAppsInFlightRef.current && !forceRefresh) {
+        return gigAppsInFlightRef.current;
+      }
+
+      const reqId = ++gigAppsReqIdRef.current;
+      setIsLoadingGigApps(true);
+      setGigAppsError(null);
+      const work = (async () => {
+        try {
+          const outcome = await withPromiseTimeout(
+            getArtistGigApplicationsAction(),
+            GIG_APPS_TIMEOUT_MS
+          );
+          if (gigAppsReqIdRef.current !== reqId) {
+            return;
+          }
+          if (outcome.status === "timeout") {
+            setGigAppsError(
+              "Gig applications took too long to load. Please retry."
+            );
+            return;
+          }
+          if (outcome.status === "rejected") {
+            setGigAppsError(
+              "Unable to load gig applications due to a network error."
+            );
+            return;
+          }
+          if (outcome.value.success && outcome.value.data) {
+            setGigApplications(outcome.value.data);
+            setGigAppsError(null);
+            gigAppsLoadedRef.current = true;
+            setHasLoadedGigApps(true);
+            setGigAppsFetchEpoch((epoch) => epoch + 1);
+          } else {
+            setGigAppsError(
+              outcome.value.error || "Unable to load gig applications."
+            );
+          }
+        } finally {
+          if (gigAppsReqIdRef.current === reqId) {
+            gigAppsInFlightRef.current = null;
+            setIsLoadingGigApps(false);
+          }
+        }
+      })();
+
+      gigAppsInFlightRef.current = work;
+      return work;
+    },
+    [isVerifiedArtistEligible]
+  );
+
+  const handleSelectTab = useCallback(
+    (tab: "overview" | "portfolio" | "enquiries" | "applications" | "events") => {
+      setActiveTab(tab);
+      if (tab === "applications" && isVerifiedArtistEligible) {
+        void fetchGigApplications(false);
+      }
+    },
+    [isVerifiedArtistEligible, fetchGigApplications]
+  );
 
   // Calculate real completion score (0 to 100%) based strictly on completed fields
   const getCompleteness = () => {
@@ -368,12 +496,13 @@ export default function ArtistDashboardClient({
 
           {/* 2. Gig Applications Card */}
           <div
-            onClick={() => setActiveTab("applications")}
+            onClick={() => handleSelectTab("applications")}
             className="bg-white p-5 rounded-2xl border border-gray-200 shadow-sm hover:border-purple-300 hover:shadow-md transition-all cursor-pointer group"
           >
             <div className="flex items-center justify-between mb-1">
               <span className="text-xs font-medium text-gray-500">Gig Applications</span>
               {isVerifiedArtistEligible &&
+                hasLoadedGigApps &&
                 gigApplications.some((a) => a.application_status === "shortlisted") && (
                   <span className="px-1.5 py-0.2 rounded-full text-[10px] font-black bg-emerald-600 text-white">
                     Shortlisted
@@ -381,20 +510,28 @@ export default function ArtistDashboardClient({
                 )}
             </div>
             {isVerifiedArtistEligible ? (
-              <div className="flex items-baseline gap-2">
-                <span className="text-2xl sm:text-3xl font-extrabold text-gray-900 group-hover:text-purple-600 transition-colors">
-                  {
-                    gigApplications.filter(
-                      (a) =>
-                        a.application_status === "submitted" ||
-                        a.application_status === "shortlisted"
-                    ).length
-                  }
-                </span>
-                <span className="text-[11px] font-semibold text-purple-600">
-                  of {gigApplications.length} applied
-                </span>
-              </div>
+              hasLoadedGigApps ? (
+                <div className="flex items-baseline gap-2">
+                  <span className="text-2xl sm:text-3xl font-extrabold text-gray-900 group-hover:text-purple-600 transition-colors">
+                    {
+                      gigApplications.filter(
+                        (a) =>
+                          a.application_status === "submitted" ||
+                          a.application_status === "shortlisted"
+                      ).length
+                    }
+                  </span>
+                  <span className="text-[11px] font-semibold text-purple-600">
+                    of {gigApplications.length} applied
+                  </span>
+                </div>
+              ) : (
+                <div className="flex items-baseline gap-2">
+                  <span className="text-sm font-extrabold text-purple-700 group-hover:text-purple-800 transition-colors">
+                    View Applications →
+                  </span>
+                </div>
+              )
             ) : (
               <div className="flex items-baseline gap-2">
                 <span className="text-xs sm:text-sm font-extrabold text-amber-700">
@@ -458,7 +595,7 @@ export default function ArtistDashboardClient({
             Overview &amp; Actions
           </button>
           <button
-            onClick={() => setActiveTab("applications")}
+            onClick={() => handleSelectTab("applications")}
             className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
               activeTab === "applications"
                 ? "bg-purple-600 text-white shadow-sm"
@@ -466,7 +603,7 @@ export default function ArtistDashboardClient({
             }`}
           >
             <span>Gig Applications</span>
-            {isVerifiedArtistEligible && gigApplications.length > 0 && (
+            {isVerifiedArtistEligible && hasLoadedGigApps && gigApplications.length > 0 && (
               <span className="px-1.5 py-0.2 rounded-full text-[10px] font-extrabold bg-purple-100 text-purple-700">
                 {gigApplications.length}
               </span>
@@ -689,10 +826,12 @@ export default function ArtistDashboardClient({
                   <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
                     <button
                       type="button"
-                      onClick={() => setActiveTab("applications")}
+                      onClick={() => handleSelectTab("applications")}
                       className="px-4 py-2 rounded-xl border border-gray-200 hover:bg-gray-50 text-gray-700 text-xs font-semibold transition-colors cursor-pointer"
                     >
-                      My Applications ({gigApplications.length})
+                      {hasLoadedGigApps
+                        ? `My Applications (${gigApplications.length})`
+                        : "My Applications"}
                     </button>
                     <Link
                       href="/opportunities/businesses"
@@ -889,10 +1028,34 @@ export default function ArtistDashboardClient({
         {/* TAB 4: Business Gig Applications */}
         {activeTab === "applications" &&
           (isVerifiedArtistEligible ? (
-            <ArtistGigApplicationsPanel
-              initialApplications={gigApplications}
-              onCountChange={(apps) => setGigApplications(apps)}
-            />
+            !hasLoadedGigApps ? (
+              gigAppsError && !isLoadingGigApps ? (
+                <div className="bg-white rounded-2xl border border-red-200 p-8 text-center shadow-sm space-y-3">
+                  <p className="text-xs font-semibold text-red-700">
+                    {gigAppsError}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void fetchGigApplications(true)}
+                    className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold cursor-pointer transition-colors"
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : (
+                <div className="bg-white rounded-2xl border border-gray-200 p-10 text-center shadow-sm">
+                  <p className="text-xs font-medium text-gray-500">
+                    Loading your business gig applications…
+                  </p>
+                </div>
+              )
+            ) : (
+              <ArtistGigApplicationsPanel
+                key={gigAppsFetchEpoch}
+                initialApplications={gigApplications}
+                onCountChange={(apps) => setGigApplications(apps)}
+              />
+            )
           ) : (
             <ArtistVerificationRequiredCard
               profileStatus={profile?.profile_status ?? null}

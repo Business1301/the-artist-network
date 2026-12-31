@@ -143,7 +143,15 @@ export default function Footer({
                       href={link.href}
                       prefetch={
                         link.href.startsWith("/dashboard") ||
-                        link.href.startsWith("/admin")
+                        link.href.startsWith("/admin") ||
+                        link.href.startsWith("/login") ||
+                        link.href.startsWith("/signup") ||
+                        link.href === "/terms" ||
+                        link.href === "/privacy" ||
+                        link.href === "/contact" ||
+                        link.href === "/disclaimer" ||
+                        link.href === "/community-guidelines" ||
+                        link.href.startsWith("/#")
                           ? false
                           : undefined
                       }

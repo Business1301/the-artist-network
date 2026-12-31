@@ -2,9 +2,21 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import PortfolioManager from "@/app/components/PortfolioManager";
 import SafeOptimizedImage from "@/app/components/SafeOptimizedImage";
+
+const PortfolioManager = dynamic(
+  () => import("@/app/components/PortfolioManager"),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="bg-white rounded-2xl border border-gray-200 p-6 text-xs text-gray-500 shadow-sm">
+        Loading portfolio editor…
+      </div>
+    ),
+  }
+);
 import { createClient } from "@/lib/supabase/client";
 import {
   saveArtistProfile,

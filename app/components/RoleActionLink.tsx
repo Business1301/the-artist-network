@@ -29,34 +29,34 @@ export default function RoleActionLink({
 
     if (!user) {
       return (
-        <Link href="/signup" className={className}>
+        <Link href="/signup" prefetch={false} className={className}>
           Join as an Artist
         </Link>
       );
     }
     if (user.role === "artist") {
       return (
-        <Link href="/dashboard/artist" className={className}>
+        <Link href="/dashboard/artist" prefetch={false} className={className}>
           Artist Dashboard
         </Link>
       );
     }
     if (user.role === "business") {
       return (
-        <Link href="/dashboard/restaurant" className={className}>
+        <Link href="/dashboard/restaurant" prefetch={false} className={className}>
           Business Dashboard
         </Link>
       );
     }
     if (user.role === "individual") {
       return (
-        <Link href="/dashboard/client" className={className}>
+        <Link href="/dashboard/client" prefetch={false} className={className}>
           My Enquiries
         </Link>
       );
     }
     return (
-      <Link href="/admin" className={className}>
+      <Link href="/admin" prefetch={false} className={className}>
         Admin Dashboard
       </Link>
     );
@@ -68,34 +68,34 @@ export default function RoleActionLink({
 
   if (!user) {
     return (
-      <Link href="/signup?role=business" className={bizClass}>
+      <Link href="/signup?role=business" prefetch={false} className={bizClass}>
         Register as Venue
       </Link>
     );
   }
   if (user.role === "business") {
     return (
-      <Link href="/dashboard/restaurant" className={bizClass}>
+      <Link href="/dashboard/restaurant" prefetch={false} className={bizClass}>
         Venue Dashboard
       </Link>
     );
   }
   if (user.role === "artist") {
     return (
-      <Link href="/dashboard/artist" className={bizClass}>
+      <Link href="/dashboard/artist" prefetch={false} className={bizClass}>
         Artist Dashboard
       </Link>
     );
   }
   if (user.role === "individual") {
     return (
-      <Link href="/dashboard/client" className={bizClass}>
+      <Link href="/dashboard/client" prefetch={false} className={bizClass}>
         My Enquiries
       </Link>
     );
   }
   return (
-    <Link href="/admin" className={bizClass}>
+    <Link href="/admin" prefetch={false} className={bizClass}>
       Admin Dashboard
     </Link>
   );

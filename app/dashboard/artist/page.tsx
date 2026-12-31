@@ -4,7 +4,6 @@ import { requireArtist } from "@/lib/auth/artist";
 import { getVerifiedArtistEligibility } from "@/lib/supabase/authCache";
 import { getArtistProfile } from "@/app/actions/artist";
 import { getArtistEnquiriesAction } from "@/app/actions/enquiries";
-import { getArtistGigApplicationsAction } from "@/app/actions/businessGigs";
 import { DashboardPanelSkeleton } from "@/app/components/RouteSkeletons";
 import ArtistDashboardClient from "./ArtistDashboardClient";
 
@@ -22,12 +21,6 @@ async function ArtistDashboardLoader() {
   const canAccessBusinessOpportunities =
     eligibility.canAccessBusinessOpportunities;
 
-  // Strictly fetch Business Gig Applications ONLY when the Artist is admin-verified,
-  // published, and active — unverified Artists never receive private Business info.
-  const appsRes = canAccessBusinessOpportunities
-    ? await getArtistGigApplicationsAction()
-    : { success: true as const, data: [] };
-
   return (
     <ArtistDashboardClient
       key={verifiedArtist.id}
@@ -38,9 +31,7 @@ async function ArtistDashboardLoader() {
       initialEnquiries={
         enquiriesRes.success && enquiriesRes.data ? enquiriesRes.data : []
       }
-      initialGigApplications={
-        appsRes.success && appsRes.data ? appsRes.data : []
-      }
+      initialGigApplications={[]}
       canAccessBusinessOpportunities={canAccessBusinessOpportunities}
     />
   );

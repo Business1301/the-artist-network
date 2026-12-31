@@ -294,6 +294,7 @@ export default function Navbar({
 
                 <Link
                   href="/login"
+                  prefetch={false}
                   className="hidden min-[360px]:inline-flex items-center h-9 px-2 sm:px-2.5 rounded-lg text-xs sm:text-[13px] font-semibold text-gray-700 hover:text-blue-600 hover:bg-gray-100/70 transition-colors whitespace-nowrap shrink-0"
                 >
                   Sign In
@@ -301,6 +302,7 @@ export default function Navbar({
 
                 <Link
                   href="/signup?role=business"
+                  prefetch={false}
                   className="hidden md:inline-flex items-center h-9 px-3.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 hover:border-gray-400 text-gray-800 font-semibold text-[13px] transition-colors whitespace-nowrap shrink-0"
                 >
                   Join as Business
@@ -308,6 +310,7 @@ export default function Navbar({
 
                 <Link
                   href="/signup?role=artist"
+                  prefetch={false}
                   className="inline-flex items-center h-9 px-3 sm:px-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs sm:text-[13px] shadow-xs transition-colors whitespace-nowrap shrink-0"
                 >
                   Join as Artist
@@ -431,6 +434,7 @@ export default function Navbar({
                 )}
                 <Link
                   href="/login"
+                  prefetch={false}
                   onClick={() => setMenuOpen(false)}
                   className="w-full text-center py-2.5 rounded-xl border border-gray-200 text-sm font-bold text-gray-800 hover:bg-gray-50 transition-colors"
                 >
@@ -438,6 +442,7 @@ export default function Navbar({
                 </Link>
                 <Link
                   href="/signup?role=individual"
+                  prefetch={false}
                   onClick={() => setMenuOpen(false)}
                   className="w-full text-center py-2.5 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 text-sm font-bold shadow-xs transition-colors"
                 >
@@ -445,6 +450,7 @@ export default function Navbar({
                 </Link>
                 <Link
                   href="/signup?role=business"
+                  prefetch={false}
                   onClick={() => setMenuOpen(false)}
                   className="w-full text-center py-2.5 rounded-xl border border-purple-200 bg-purple-50 text-purple-700 text-sm font-bold shadow-xs transition-colors"
                 >
@@ -452,6 +458,7 @@ export default function Navbar({
                 </Link>
                 <Link
                   href="/signup?role=artist"
+                  prefetch={false}
                   onClick={() => setMenuOpen(false)}
                   className="w-full text-center py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold shadow-xs transition-colors"
                 >

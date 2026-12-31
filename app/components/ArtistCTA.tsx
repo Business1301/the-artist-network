@@ -198,12 +198,31 @@ export default async function ArtistCTA({
         </p>
 
         <div className="flex flex-col sm:flex-row gap-4 justify-center items-center">
-          <Link href={primaryButton.href} className={primaryButton.className}>
+          <Link
+            href={primaryButton.href}
+            prefetch={
+              primaryButton.href.startsWith("/signup") ||
+              primaryButton.href.startsWith("/login") ||
+              primaryButton.href.startsWith("/dashboard") ||
+              primaryButton.href.startsWith("/admin")
+                ? false
+                : undefined
+            }
+            className={primaryButton.className}
+          >
             {primaryButton.label}
           </Link>
           {secondaryButton && (
             <Link
               href={secondaryButton.href}
+              prefetch={
+                secondaryButton.href.startsWith("/signup") ||
+                secondaryButton.href.startsWith("/login") ||
+                secondaryButton.href.startsWith("/dashboard") ||
+                secondaryButton.href.startsWith("/admin")
+                  ? false
+                  : undefined
+              }
               className="w-full sm:w-auto px-8 py-4 bg-white/10 backdrop-blur-sm border border-white/20 text-white font-semibold text-base rounded-full hover:bg-white/20 transition-all inline-block"
             >
               {secondaryButton.label}

@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { cacheLife, cacheTag } from "next/cache";
 import { isSupabaseConfigured } from "@/lib/supabase/server";
 import { createPublicAnonClient } from "@/lib/supabase/public";
@@ -125,34 +126,61 @@ async function fetchCachedPublicLocalEvents(
   };
 }
 
+const getDedupedPublicLocalEvents = cache(
+  async (
+    view: "upcoming" | "past",
+    city: string,
+    category: string,
+    date: string,
+    query: string,
+    page: number,
+    pageSize: number
+  ): Promise<PublicLocalEventsResult> => {
+    const empty: PublicLocalEventsResult = {
+      events: [],
+      totalCount: 0,
+      page,
+      pageSize,
+      totalPages: 0,
+      hasNextPage: false,
+      hasPrevPage: page > 1,
+    };
+
+    if (!isSupabaseConfigured()) {
+      return empty;
+    }
+
+    try {
+      return await fetchCachedPublicLocalEvents({
+        view,
+        city,
+        category,
+        date,
+        query,
+        page,
+        pageSize,
+      });
+    } catch {
+      return empty;
+    }
+  }
+);
+
 export async function getPublicLocalEvents(
   filters: PublicLocalEventsFilters = {}
 ): Promise<PublicLocalEventsResult> {
-  if (!isSupabaseConfigured()) {
-    return {
-      events: [],
-      totalCount: 0,
-      page: filters.page ?? 1,
-      pageSize: filters.pageSize ?? 24,
-      totalPages: 0,
-      hasNextPage: false,
-      hasPrevPage: false,
-    };
-  }
-
-  try {
-    return await fetchCachedPublicLocalEvents(filters);
-  } catch {
-    return {
-      events: [],
-      totalCount: 0,
-      page: filters.page ?? 1,
-      pageSize: filters.pageSize ?? 24,
-      totalPages: 0,
-      hasNextPage: false,
-      hasPrevPage: false,
-    };
-  }
+  const view = filters.view === "past" ? "past" : "upcoming";
+  const page = Math.max(1, filters.page ?? 1);
+  const pageSize = Math.min(Math.max(1, filters.pageSize ?? 24), 48);
+  return getDedupedPublicLocalEvents(
+    view,
+    filters.city?.trim() || "",
+    filters.category?.trim() || "",
+    filters.date?.trim() || "",
+    filters.query?.trim() || "",
+    page,
+    pageSize
+  );
 }
 
 async function fetchCachedLocalEventFilters(): Promise<{
@@ -178,10 +206,10 @@ async function fetchCachedLocalEventFilters(): Promise<{
   };
 }
 
-export async function getPublicLocalEventFilters(): Promise<{
+export const getPublicLocalEventFilters = cache(async (): Promise<{
   cities: string[];
   categories: string[];
-}> {
+}> => {
   if (!isSupabaseConfigured()) {
     return { cities: [], categories: [] };
   }
@@ -190,7 +218,7 @@ export async function getPublicLocalEventFilters(): Promise<{
   } catch {
     return { cities: [], categories: [] };
   }
-}
+});
 
 async function fetchCachedPublicLocalEventBySlug(
   slug: string
@@ -213,15 +241,21 @@ async function fetchCachedPublicLocalEventBySlug(
   return mapPublicEventRow(data[0] as Record<string, unknown>);
 }
 
+const getDedupedPublicLocalEventBySlug = cache(
+  async (trimmedSlug: string): Promise<PublicLocalEvent | null> => {
+    if (!isSupabaseConfigured() || !trimmedSlug) return null;
+    try {
+      return await fetchCachedPublicLocalEventBySlug(trimmedSlug);
+    } catch {
+      return null;
+    }
+  }
+);
+
 export async function getPublicLocalEventBySlug(
   slug: string
 ): Promise<PublicLocalEvent | null> {
-  if (!isSupabaseConfigured() || !slug) return null;
-  try {
-    return await fetchCachedPublicLocalEventBySlug(slug);
-  } catch {
-    return null;
-  }
+  return getDedupedPublicLocalEventBySlug(slug.trim());
 }
 
 async function fetchCachedPublicEventVenueBySlug(
@@ -287,15 +321,21 @@ async function fetchCachedPublicEventVenueBySlug(
   };
 }
 
+const getDedupedPublicEventVenueBySlug = cache(
+  async (trimmedVenueSlug: string): Promise<PublicEventVenue | null> => {
+    if (!isSupabaseConfigured() || !trimmedVenueSlug) return null;
+    try {
+      return await fetchCachedPublicEventVenueBySlug(trimmedVenueSlug);
+    } catch {
+      return null;
+    }
+  }
+);
+
 export async function getPublicEventVenueBySlug(
   venueSlug: string
 ): Promise<PublicEventVenue | null> {
-  if (!isSupabaseConfigured() || !venueSlug) return null;
-  try {
-    return await fetchCachedPublicEventVenueBySlug(venueSlug);
-  } catch {
-    return null;
-  }
+  return getDedupedPublicEventVenueBySlug(venueSlug.trim());
 }
 
 async function fetchCachedArtistUpcomingPublicEvents(
@@ -343,13 +383,13 @@ async function fetchCachedArtistUpcomingPublicEvents(
   });
 }
 
-export async function getArtistUpcomingPublicEvents(
-  artistId: string
-): Promise<ArtistUpcomingPublicEvent[]> {
-  if (!isSupabaseConfigured() || !artistId) return [];
-  try {
-    return await fetchCachedArtistUpcomingPublicEvents(artistId);
-  } catch {
-    return [];
+export const getArtistUpcomingPublicEvents = cache(
+  async (artistId: string): Promise<ArtistUpcomingPublicEvent[]> => {
+    if (!isSupabaseConfigured() || !artistId) return [];
+    try {
+      return await fetchCachedArtistUpcomingPublicEvents(artistId);
+    } catch {
+      return [];
+    }
   }
-}
+);

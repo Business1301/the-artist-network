@@ -52,6 +52,68 @@ export async function getAdminBusinessesAction(): Promise<
   return (data || []) as AdminBusinessModerationItem[];
 }
 
+export interface AdminBusinessOverviewCounts {
+  partnerRequestCount: number;
+  pendingVerificationCount: number;
+  approvedPartnerCount: number;
+  verifiedBusinessCount: number;
+}
+
+/**
+ * Lightweight status-only counts for the Admin Overview dashboard.
+ * Mirrors is_effective_verified_business without running heavy directory RPC subqueries.
+ */
+export async function getAdminBusinessOverviewCountsAction(): Promise<AdminBusinessOverviewCounts> {
+  await requireAdmin();
+  const supabase = await createClient();
+
+  const { data, error } = await supabase
+    .from("business_profiles")
+    .select(
+      "is_verified, verification_status, account_status, is_partner, partner_status"
+    );
+
+  if (error) {
+    throw new Error(
+      `Database error querying business overview counts: ${error.message}`
+    );
+  }
+
+  let partnerRequestCount = 0;
+  let pendingVerificationCount = 0;
+  let approvedPartnerCount = 0;
+  let verifiedBusinessCount = 0;
+
+  for (const row of data || []) {
+    if (row.partner_status === "requested") {
+      partnerRequestCount += 1;
+    }
+    if (
+      row.verification_status === "pending" ||
+      row.verification_status === "under_review"
+    ) {
+      pendingVerificationCount += 1;
+    }
+    if (row.is_partner && row.partner_status === "approved") {
+      approvedPartnerCount += 1;
+    }
+    if (
+      Boolean(row.is_verified) &&
+      row.verification_status === "verified" &&
+      row.account_status === "active"
+    ) {
+      verifiedBusinessCount += 1;
+    }
+  }
+
+  return {
+    partnerRequestCount,
+    pendingVerificationCount,
+    approvedPartnerCount,
+    verifiedBusinessCount,
+  };
+}
+
 /**
  * Execute an atomic Owner-only Business moderation or partnership action
  * (verify/unverify, suspend/reinstate, approve/reject/revoke partnership),
